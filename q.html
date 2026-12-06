@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Seguridad (CSP): solo se ejecuta código de este sitio. Esta página no usa librerías externas: habla con Supabase directamente. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/png" href="Logo.png">
+<meta name="robots" content="noindex">
+<title>Abriendo enlace | Ministerio Internacional Ágape</title>
+<link rel="preconnect" href="https://gnnxwhrqdyubiaspczuw.supabase.co" crossorigin>
+<script defer src="config.js"></script>
+<script defer src="q.js"></script>
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+
+<main class="max-w-xl mx-auto px-4 py-6">
+
+  <!-- Redirigiendo -->
+  <div id="st-loading" class="py-24 text-center space-y-3">
+    <img src="Logo.png" alt="" width="56" height="56" class="w-14 h-14 mx-auto object-contain">
+    <div class="w-8 h-8 mx-auto border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+    <p class="text-sm text-slate-400">Abriendo...</p>
+    <p class="text-xs text-slate-500 max-w-sm mx-auto">Si no se abre solo, <a id="fallback-link" href="#" class="text-indigo-400 underline">toca aquí</a>.</p>
+  </div>
+
+  <!-- No disponible / error -->
+  <div id="st-msg" class="hidden py-16 text-center space-y-3">
+    <img src="Logo.png" alt="" width="56" height="56" class="w-14 h-14 mx-auto object-contain">
+    <h2 id="msg-title" class="text-lg font-bold text-white"></h2>
+    <p id="msg-text" class="text-sm text-slate-400 max-w-sm mx-auto"></p>
+    <button id="msg-retry" type="button" class="hidden mx-auto mt-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">Reintentar</button>
+  </div>
+
+</main>
+
+</body>
+</html>

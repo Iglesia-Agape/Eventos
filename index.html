@@ -44,7 +44,8 @@
     body.role-staff [onclick^="ensureDriveFolderForCurrentEvent"],
     body.role-staff [onclick^="openImportModal"],
     body.role-staff [onclick^="openAuditModal"],
-    body.role-staff [onclick^="openBackupModal"] { display: none !important; }
+    body.role-staff [onclick^="openBackupModal"],
+    body.role-staff [onclick^="openQrManager"] { display: none !important; }
     @media print {
       body * { visibility: hidden; }
       #print-area, #print-area * { visibility: visible; }
@@ -93,6 +94,10 @@
         <button onclick="switchTab('create')" id="nav-create" class="nav-btn px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-800 text-slate-300 transition-all">
           <i data-lucide="plus-circle" class="w-4 h-4"></i>
           <span class="hidden sm:inline">Crear Evento</span>
+        </button>
+        <button onclick="openQrManager()" id="nav-qrlinks" title="QR dinámicos: códigos permanentes cuyo destino se puede cambiar" class="nav-btn px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-slate-800 text-slate-300 transition-all">
+          <i data-lucide="link-2" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">QR dinámicos</span>
         </button>
         <button onclick="adminLogout()" id="btn-logout" title="Cerrar sesión" class="hidden px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2 hover:bg-rose-500/10 text-rose-300 transition-all">
           <i data-lucide="log-out" class="w-4 h-4"></i>
@@ -546,6 +551,54 @@
         <button onclick="copyPublicEventLink()" class="py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-xl transition flex items-center justify-center gap-1.5">
           <i data-lucide="link" class="w-3.5 h-3.5"></i> Copiar enlace
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================== -->
+  <!-- MODAL: QR DINÁMICOS (destino editable)      -->
+  <!-- ========================================== -->
+  <div id="modal-qr-manager" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-50 flex items-center justify-center p-4 hidden" onclick="if(event.target===this)closeQrManager()">
+    <div class="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto space-y-4">
+      <button type="button" onclick="closeQrManager()" class="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-xl hover:bg-slate-800 transition" title="Cerrar" aria-label="Cerrar">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+      <div class="pr-8">
+        <h3 class="text-base font-bold text-white">QR dinámicos</h3>
+        <p class="text-xs text-slate-400 mt-0.5">Imprime el QR una sola vez. Cuando cambie el evento, solo cambias a dónde lleva.</p>
+      </div>
+
+      <p id="qrm-warn" class="hidden text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">Estás en modo local: los QR apuntarían a tu computadora. Abre el panel desde la dirección oficial (o define QR_BASE_URL en config.js) antes de imprimirlos.</p>
+
+      <form id="qrm-form" class="space-y-3 border-b border-slate-800" style="padding-bottom:1rem" novalidate>
+        <p id="qrm-form-title" class="text-xs font-bold uppercase tracking-wider text-slate-400">Nuevo QR</p>
+        <div>
+          <label for="qrm-name" class="block text-xs font-medium text-slate-300 mb-1">Nombre (para reconocerlo)</label>
+          <input type="text" id="qrm-name" maxlength="80" placeholder="Ej: Bienvenida - inscripción a eventos" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+        </div>
+        <div>
+          <label for="qrm-code" class="block text-xs font-medium text-slate-300 mb-1">Código del enlace</label>
+          <input type="text" id="qrm-code" maxlength="40" autocapitalize="none" autocomplete="off" placeholder="bienvenida" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-indigo-500">
+          <p class="text-[10px] text-slate-400 mt-1">Solo letras minúsculas, números, guion y guion bajo. <strong class="text-slate-300">No se puede cambiar después</strong>, porque va dentro del QR impreso.</p>
+        </div>
+        <div>
+          <label for="qrm-event" class="block text-xs font-medium text-slate-300 mb-1">Llevar a la inscripción de un evento</label>
+          <select id="qrm-event" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
+        </div>
+        <div>
+          <label for="qrm-dest" class="block text-xs font-medium text-slate-300 mb-1">Destino (a dónde lleva el QR)</label>
+          <input type="url" id="qrm-dest" maxlength="2000" placeholder="https://..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+        </div>
+        <p id="qrm-error" class="hidden text-xs p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-300"></p>
+        <div class="flex justify-end gap-3 pt-1">
+          <button type="button" id="qrm-cancel" onclick="qrResetForm()" class="hidden px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg">Cancelar edición</button>
+          <button type="submit" id="qrm-save" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-semibold rounded-lg shadow-lg shadow-indigo-500/20 transition">Crear QR</button>
+        </div>
+      </form>
+
+      <div>
+        <p class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Mis QR</p>
+        <div id="qrm-list" class="space-y-3"></div>
       </div>
     </div>
   </div>
@@ -1783,6 +1836,269 @@
         prompt('Copia este enlace de inscripción:', link);
       });
     }
+
+    // ==========================================
+    // QR DINÁMICOS: códigos permanentes con destino editable
+    // El QR impreso lleva siempre  q.html?c=CODIGO ; q.html pregunta a Supabase (qr_resolve)
+    // a dónde ir. Cambiar el destino aquí cambia a dónde lleva el QR ya impreso.
+    // Requiere haber corrido migracion_qr_dinamicos.sql en Supabase.
+    // ==========================================
+    let qrLinks = [];
+    let qrEditingCode = null;
+    let qrCodeTouched = false;   // true si el administrador escribió el código a mano (ya no se autocompleta)
+
+    // Base del enlace del QR. Si config.js define QR_BASE_URL (recomendado: tu dominio definitivo),
+    // se usa esa; si no, la carpeta desde la que se abrió el panel.
+    function qrBaseUrl() {
+      const cfgBase = String((window.APP_CONFIG && window.APP_CONFIG.QR_BASE_URL) || '').trim();
+      if (cfgBase) return cfgBase.replace(/\/+$/, '') + '/';
+      const u = new URL('./', window.location.href);
+      u.search = ''; u.hash = '';
+      return u.toString();
+    }
+    function qrShortLink(code) { return qrBaseUrl() + 'q.html?c=' + encodeURIComponent(code); }
+    function qrCodeFromText(t) {
+      return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    }
+    function qrShowError(msg) {
+      const el = document.getElementById('qrm-error');
+      el.textContent = msg || '';
+      el.classList.toggle('hidden', !msg);
+    }
+
+    async function loadQrLinks() {
+      const { data, error } = await supabaseClient.from('qr_links').select('*').order('created_at', { ascending: false });
+      if (error) {
+        console.error('No se pudieron cargar los QR dinámicos', error);
+        qrLinks = [];
+        showToast('No se pudieron cargar los QR dinámicos. ¿Ya corriste migracion_qr_dinamicos.sql en Supabase?', 'error');
+        return false;
+      }
+      qrLinks = data || [];
+      return true;
+    }
+
+    function qrFillEventPicker() {
+      const sel = document.getElementById('qrm-event');
+      const opts = ['<option value="">— Elegir un evento (opcional) —</option>'];
+      state.events.forEach(e => opts.push('<option value="' + esc(e.id) + '">' + esc(e.title) + '</option>'));
+      sel.innerHTML = opts.join('');
+    }
+
+    async function openQrManager() {
+      if (isStaffRole()) return showToast('Solo un administrador puede gestionar los QR dinámicos.', 'warning');
+      if (!supabaseClient) return showToast('Se necesita conexión con Supabase para usar los QR dinámicos.', 'error');
+      qrResetForm();
+      qrFillEventPicker();
+      const local = /^(localhost|127\.|\[?::1)/.test(location.hostname) || location.protocol === 'file:';
+      const hasBase = !!String((window.APP_CONFIG && window.APP_CONFIG.QR_BASE_URL) || '').trim();
+      document.getElementById('qrm-warn').classList.toggle('hidden', !(local && !hasBase));
+      document.getElementById('qrm-list').innerHTML = '<p class="text-xs text-slate-400">Cargando...</p>';
+      document.getElementById('modal-qr-manager').classList.remove('hidden');
+      lucide.createIcons();
+      await loadQrLinks();
+      renderQrLinks();
+    }
+    function closeQrManager() { document.getElementById('modal-qr-manager').classList.add('hidden'); }
+
+    function qrResetForm() {
+      qrEditingCode = null;
+      qrCodeTouched = false;
+      document.getElementById('qrm-form').reset();
+      document.getElementById('qrm-code').readOnly = false;
+      document.getElementById('qrm-code').style.opacity = '';
+      document.getElementById('qrm-form-title').textContent = 'Nuevo QR';
+      document.getElementById('qrm-save').textContent = 'Crear QR';
+      document.getElementById('qrm-cancel').classList.add('hidden');
+      qrShowError('');
+    }
+
+    function startEditQr(code) {
+      const q = qrLinks.find(x => x.code === code);
+      if (!q) return;
+      qrEditingCode = code;
+      document.getElementById('qrm-name').value = q.name;
+      const codeInput = document.getElementById('qrm-code');
+      codeInput.value = q.code;
+      codeInput.readOnly = true;               // el código va dentro del QR impreso: no se cambia
+      codeInput.style.opacity = '0.6';
+      document.getElementById('qrm-dest').value = q.destination_url;
+      document.getElementById('qrm-event').value = '';
+      document.getElementById('qrm-form-title').textContent = 'Editar: ' + q.name;
+      document.getElementById('qrm-save').textContent = 'Guardar cambios';
+      document.getElementById('qrm-cancel').classList.remove('hidden');
+      qrShowError('');
+      document.getElementById('qrm-dest').focus();
+      document.getElementById('qrm-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    async function saveQrLink(ev) {
+      ev.preventDefault();
+      qrShowError('');
+      const name = document.getElementById('qrm-name').value.trim();
+      const code = document.getElementById('qrm-code').value.trim().toLowerCase();
+      const dest = document.getElementById('qrm-dest').value.trim();
+      if (!name) return qrShowError('Escribe un nombre para reconocer este QR.');
+      if (!qrEditingCode && !/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)) {
+        return qrShowError('El código debe tener de 2 a 40 caracteres: letras minúsculas, números, guion o guion bajo.');
+      }
+      let okUrl = false;
+      try { const u = new URL(dest); okUrl = (u.protocol === 'https:' || u.protocol === 'http:'); } catch (e) {}
+      if (!okUrl) return qrShowError('El destino debe ser un enlace completo que empiece con https://');
+
+      const btn = document.getElementById('qrm-save');
+      btn.disabled = true;
+      try {
+        let res;
+        if (qrEditingCode) {
+          res = await supabaseClient.from('qr_links')
+            .update({ name, destination_url: dest, updated_at: new Date().toISOString() })
+            .eq('code', qrEditingCode).select('code');
+        } else {
+          res = await supabaseClient.from('qr_links').insert({ name, code, destination_url: dest }).select('code');
+        }
+        if (res.error || !res.data || res.data.length === 0) {
+          console.error('No se pudo guardar el QR', res.error);
+          if (res.error && res.error.code === '23505') return qrShowError('Ese código ya existe. Elige otro.');
+          return qrShowError('No se pudo guardar' + (res.error ? ': ' + res.error.message : ' (sin permiso). Cierra sesión y vuelve a entrar.'));
+        }
+        const wasEditing = !!qrEditingCode;
+        qrResetForm();
+        await loadQrLinks();
+        renderQrLinks();
+        showToast(wasEditing ? 'Destino actualizado. El QR impreso ya lleva al nuevo enlace.' : 'QR creado. Ya puedes descargarlo e imprimirlo.', 'success');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderQrLinks() {
+      const box = document.getElementById('qrm-list');
+      if (!qrLinks.length) {
+        box.innerHTML = '<p class="text-xs text-slate-400">Aún no tienes QR dinámicos. Crea el primero arriba (por ejemplo, <span class="font-mono">bienvenida</span>).</p>';
+        return;
+      }
+      box.innerHTML = qrLinks.map(q => {
+        const c = esc(q.code);
+        const last = q.last_scan_at ? new Date(q.last_scan_at).toLocaleString('es-HN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+        const badge = q.active
+          ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Activo</span>'
+          : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">Apagado</span>';
+        const btn = 'px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium rounded-lg border border-slate-700 transition';
+        return '' +
+          '<div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex gap-3">' +
+            '<div style="flex-shrink:0"><div class="bg-white rounded-xl inline-block" style="padding:6px"><div id="qrm-thumb-' + c + '"></div></div></div>' +
+            '<div class="flex-1 space-y-1.5" style="min-width:0">' +
+              '<div class="flex items-center gap-2 flex-wrap"><p class="text-sm font-semibold text-white" style="overflow-wrap:anywhere">' + esc(q.name) + '</p>' + badge + '</div>' +
+              '<p class="text-[10px] font-mono text-slate-500 break-all">' + esc(qrShortLink(q.code)) + '</p>' +
+              '<p class="text-[11px] text-slate-400 break-all">Lleva a: <a href="' + esc(safeUrl(q.destination_url)) + '" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 underline">' + esc(q.destination_url) + '</a></p>' +
+              '<p class="text-[10px] text-slate-500">' + (Number(q.scans) || 0) + ' escaneos' + (last ? ' · último: ' + esc(last) : '') + '</p>' +
+              '<div class="flex flex-wrap gap-1.5 pt-1">' +
+                '<button type="button" onclick="startEditQr(\'' + c + '\')" class="' + btn + '">Cambiar destino</button>' +
+                '<button type="button" onclick="downloadQrLink(\'' + c + '\',\'poster\')" class="' + btn + '">Descargar con título</button>' +
+                '<button type="button" onclick="downloadQrLink(\'' + c + '\',\'plain\')" class="' + btn + '">Solo el QR</button>' +
+                '<button type="button" onclick="copyQrShortLink(\'' + c + '\')" class="' + btn + '">Copiar enlace</button>' +
+                '<button type="button" onclick="toggleQrActive(\'' + c + '\')" class="' + btn + '">' + (q.active ? 'Apagar' : 'Activar') + '</button>' +
+                '<button type="button" onclick="deleteQrLink(\'' + c + '\')" class="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-500/10 text-rose-300 text-[11px] font-medium rounded-lg border border-rose-500/40 transition">Eliminar</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      }).join('');
+      qrLinks.forEach(q => {
+        const t = document.getElementById('qrm-thumb-' + q.code);
+        if (t) new QRCode(t, { text: qrShortLink(q.code), width: 88, height: 88, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      });
+    }
+
+    async function toggleQrActive(code) {
+      const q = qrLinks.find(x => x.code === code);
+      if (!q) return;
+      const { data, error } = await supabaseClient.from('qr_links')
+        .update({ active: !q.active, updated_at: new Date().toISOString() }).eq('code', code).select('code');
+      if (error || !data || data.length === 0) return showToast('No se pudo cambiar el estado' + (error ? ': ' + error.message : '.'), 'error');
+      await loadQrLinks();
+      renderQrLinks();
+      showToast(q.active ? 'QR apagado: quien lo escanee verá "no disponible".' : 'QR activado de nuevo.', 'success');
+    }
+
+    async function deleteQrLink(code) {
+      const q = qrLinks.find(x => x.code === code);
+      if (!q) return;
+      if (!confirm('¿Eliminar el QR "' + q.name + '"?\n\nSi ya está impreso, dejará de funcionar para siempre. Si solo quieres pausarlo, usa "Apagar".')) return;
+      const { error } = await supabaseClient.from('qr_links').delete().eq('code', code);
+      if (error) return showToast('No se pudo eliminar: ' + error.message, 'error');
+      if (qrEditingCode === code) qrResetForm();
+      await loadQrLinks();
+      renderQrLinks();
+      showToast('QR eliminado.', 'success');
+    }
+
+    function copyQrShortLink(code) {
+      const link = qrShortLink(code);
+      navigator.clipboard.writeText(link).then(() => {
+        showToast('Enlace del QR copiado.', 'success');
+      }).catch(() => {
+        prompt('Copia este enlace:', link);
+      });
+    }
+
+    function downloadQrLink(code, kind) {
+      const q = qrLinks.find(x => x.code === code);
+      if (!q) return;
+      const link = qrShortLink(code);
+      const qr = makeQrCanvas(link, kind === 'poster' ? 480 : 880);
+      if (!qr) return showToast('No se pudo generar el QR. Recarga la página e inténtalo de nuevo.', 'error');
+      let c, x;
+      if (kind === 'plain') {
+        c = document.createElement('canvas'); c.width = c.height = qr.width + 120;   // margen blanco para que cualquier lector lo detecte
+        x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        x.imageSmoothingEnabled = false; x.drawImage(qr, 60, 60);
+      } else {
+        c = document.createElement('canvas'); c.width = 800; c.height = 1100;
+        x = c.getContext('2d');
+        const mid = 400;
+        x.fillStyle = '#0f172a'; x.fillRect(0, 0, 800, 1100);
+        x.fillStyle = '#6366f1'; x.fillRect(0, 0, 800, 130);
+        x.textAlign = 'center'; x.fillStyle = '#fff'; x.font = 'bold 30px sans-serif'; x.fillText('MINISTERIO INTERNACIONAL ÁGAPE', mid, 62);
+        x.fillStyle = '#e0e7ff'; x.font = '20px sans-serif'; x.fillText('CÓDIGO QR', mid, 100);
+        // Nombre del QR en hasta 2 líneas
+        x.fillStyle = '#fff'; x.font = 'bold 40px sans-serif';
+        const words = String(q.name).split(/\s+/), lines = [''];
+        words.forEach(w => { const t = (lines[lines.length - 1] + ' ' + w).trim(); if (x.measureText(t).width > 680 && lines.length < 2) lines.push(w); else lines[lines.length - 1] = t; });
+        const l2 = lines.map(s => { while (x.measureText(s).width > 700 && s.length > 3) s = s.slice(0, -2); return s; });
+        l2.forEach((s, i) => x.fillText(s, mid, 215 + i * 50));
+        // Tarjeta blanca con el QR
+        const top = 300, pad = 40, card = qr.width + pad * 2, left = mid - card / 2;
+        x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(left, top, card, card, 24) : x.rect(left, top, card, card); x.fill();
+        x.imageSmoothingEnabled = false; x.drawImage(qr, left + pad, top + pad);
+        x.imageSmoothingEnabled = true;
+        x.fillStyle = '#34d399'; x.font = 'bold 38px sans-serif'; x.fillText('Escanea con la cámara de tu celular', mid, top + card + 70);
+        x.fillStyle = '#64748b'; x.font = '15px monospace';
+        for (let i = 0, y = top + card + 115; i < link.length && i < 150; i += 58, y += 22) x.fillText(link.slice(i, i + 58), mid, y);
+        x.fillStyle = '#64748b'; x.font = '18px sans-serif'; x.fillText('www.agapehn.org', mid, 1060);
+      }
+      const a = document.createElement('a');
+      a.download = (kind === 'poster' ? 'QR_titulo_' : 'QR_solo_') + eventSlug(q.name) + '.png';
+      a.href = c.toDataURL('image/png');
+      document.body.appendChild(a); a.click(); a.remove();
+      showToast('QR descargado.', 'success');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('qrm-form')?.addEventListener('submit', saveQrLink);
+      // Al elegir un evento, el destino se llena con el enlace de inscripción de ese evento
+      document.getElementById('qrm-event')?.addEventListener('change', (e) => {
+        const id = e.target.value;
+        if (!id) return;
+        document.getElementById('qrm-dest').value = qrBaseUrl() + 'inscripcion.html?evento=' + encodeURIComponent(id);
+      });
+      // El código se sugiere a partir del nombre mientras no se escriba a mano (solo al crear)
+      document.getElementById('qrm-name')?.addEventListener('input', (e) => {
+        if (!qrEditingCode && !qrCodeTouched) document.getElementById('qrm-code').value = qrCodeFromText(e.target.value);
+      });
+      document.getElementById('qrm-code')?.addEventListener('input', () => { qrCodeTouched = true; });
+    });
 
     // Enlace de la lista de inscritos en vivo (lista.html). Lleva un código secreto por evento.
     // Con regenerar = true se crea un código nuevo y el enlace anterior deja de funcionar.

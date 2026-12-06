@@ -14,6 +14,12 @@ window.APP_CONFIG = {
   SUPABASE_URL: "https://gnnxwhrqdyubiaspczuw.supabase.co",
   SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdubnh3aHJxZHl1Ymlhc3BjenV3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI3OTUzMTcsImV4cCI6MjEwODM3MTMxN30.BCkVt-MEWFXgtCXDfPo_OC7NCrVa5TpyKkWcz2FqtFg",
 
+  // 2.b Dirección definitiva del sitio, usada SOLO para armar los QR dinámicos.
+  //     Pon aquí tu dominio final (sin barra al final), por ejemplo "https://eventos.tuiglesia.org".
+  //     Así los QR impresos apuntan siempre a tu dominio, sin importar desde dónde abras el panel.
+  //     Si lo dejas vacío, se usa la dirección desde la que abriste el panel.
+  QR_BASE_URL: "https://agape-eventos.ministeriomedia.workers.dev",
+
   // 3. Opciones generales
   DEFAULT_CAPACITY: 100,
   AUTO_SYNC_SUPABASE: true
