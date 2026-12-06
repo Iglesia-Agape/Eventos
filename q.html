@@ -19,18 +19,29 @@
 
   <!-- Redirigiendo -->
   <div id="st-loading" class="py-24 text-center space-y-3">
-    <img src="Logo.png" alt="" width="56" height="56" class="w-14 h-14 mx-auto object-contain">
+    <img src="Logo.png" alt="" width="56" height="56" class="mx-auto object-contain" style="width:56px;height:56px">
     <div class="w-8 h-8 mx-auto border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
     <p class="text-sm text-slate-400">Abriendo...</p>
     <p class="text-xs text-slate-500 max-w-sm mx-auto">Si no se abre solo, <a id="fallback-link" href="#" class="text-indigo-400 underline">toca aquí</a>.</p>
   </div>
 
-  <!-- No disponible / error -->
+  <!-- Lista de eventos con inscripciones abiertas -->
+  <div id="st-list" class="hidden py-8 space-y-5">
+    <div class="text-center space-y-2">
+      <img src="Logo.png" alt="" width="56" height="56" class="mx-auto object-contain" style="width:56px;height:56px">
+      <h2 class="text-lg font-bold text-white">Eventos con inscripciones abiertas</h2>
+      <p class="text-sm text-slate-400">Elige el evento al que quieres inscribirte.</p>
+    </div>
+    <div id="list-items" class="space-y-3"></div>
+  </div>
+
+  <!-- Mensaje: QR no disponible, sin eventos abiertos o error -->
   <div id="st-msg" class="hidden py-16 text-center space-y-3">
-    <img src="Logo.png" alt="" width="56" height="56" class="w-14 h-14 mx-auto object-contain">
+    <img src="Logo.png" alt="" width="56" height="56" class="mx-auto object-contain" style="width:56px;height:56px">
     <h2 id="msg-title" class="text-lg font-bold text-white"></h2>
     <p id="msg-text" class="text-sm text-slate-400 max-w-sm mx-auto"></p>
     <button id="msg-retry" type="button" class="hidden mx-auto mt-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">Reintentar</button>
+    <a id="msg-link" href="#" rel="noopener" class="hidden inline-block mt-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-500/10 text-indigo-300 border border-indigo-500/30">Más información</a>
   </div>
 
 </main>

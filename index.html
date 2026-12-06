@@ -565,7 +565,7 @@
       </button>
       <div class="pr-8">
         <h3 class="text-base font-bold text-white">QR dinámicos</h3>
-        <p class="text-xs text-slate-400 mt-0.5">Imprime el QR una sola vez. Cuando cambie el evento, solo cambias a dónde lleva.</p>
+        <p class="text-xs text-slate-400 mt-0.5">Imprime el QR una sola vez. Puede llevar solo al próximo evento abierto, o lo cambias cuando quieras.</p>
       </div>
 
       <p id="qrm-warn" class="hidden text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">Estás en modo local: los QR apuntarían a tu computadora. Abre el panel desde la dirección oficial (o define QR_BASE_URL en config.js) antes de imprimirlos.</p>
@@ -582,12 +582,19 @@
           <p class="text-[10px] text-slate-400 mt-1">Solo letras minúsculas, números, guion y guion bajo. <strong class="text-slate-300">No se puede cambiar después</strong>, porque va dentro del QR impreso.</p>
         </div>
         <div>
-          <label for="qrm-event" class="block text-xs font-medium text-slate-300 mb-1">Llevar a la inscripción de un evento</label>
-          <select id="qrm-event" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
+          <label for="qrm-target" class="block text-xs font-medium text-slate-300 mb-1">¿A dónde lleva este QR?</label>
+          <select id="qrm-target" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"></select>
+          <p class="text-[10px] text-slate-400 mt-1">Con <strong class="text-slate-300">el próximo evento</strong> no tienes que cambiar nada: el QR lleva solo a la inscripción del evento abierto más cercano. Esto se puede cambiar cuando quieras.</p>
         </div>
-        <div>
-          <label for="qrm-dest" class="block text-xs font-medium text-slate-300 mb-1">Destino (a dónde lleva el QR)</label>
+        <div id="qrm-dest-box" class="hidden">
+          <label for="qrm-dest" class="block text-xs font-medium text-slate-300 mb-1">Enlace de destino</label>
           <input type="url" id="qrm-dest" maxlength="2000" placeholder="https://..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+        </div>
+        <div class="space-y-2 pt-1">
+          <p class="text-xs font-medium text-slate-300">Si no hay evento abierto (o el QR está apagado) mostrar:</p>
+          <input type="text" id="qrm-fb-msg" maxlength="300" placeholder="Por ahora no hay inscripciones abiertas. ¡Pronto habrá nuevos eventos!" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+          <input type="url" id="qrm-fb-url" maxlength="2000" placeholder="Enlace del botón (opcional, por defecto: agapehn.org)" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+          <p class="text-[10px] text-slate-400">Déjalos vacíos para usar el mensaje por defecto.</p>
         </div>
         <p id="qrm-error" class="hidden text-xs p-3 rounded-xl bg-rose-950/60 border border-rose-500/40 text-rose-300"></p>
         <div class="flex justify-end gap-3 pt-1">
@@ -1840,10 +1847,12 @@
     // ==========================================
     // QR DINÁMICOS: códigos permanentes con destino editable
     // El QR impreso lleva siempre  q.html?c=CODIGO ; q.html pregunta a Supabase (qr_resolve)
-    // a dónde ir. Cambiar el destino aquí cambia a dónde lleva el QR ya impreso.
+    // qué hacer: ir a un enlace fijo, al próximo evento abierto, o mostrar la lista de eventos abiertos.
+    // Cambiar el destino aquí cambia a dónde lleva el QR ya impreso. También hay cambios programados e historial.
     // Requiere haber corrido migracion_qr_dinamicos.sql en Supabase.
     // ==========================================
     let qrLinks = [];
+    let qrSchedules = [];        // cambios programados pendientes
     let qrEditingCode = null;
     let qrCodeTouched = false;   // true si el administrador escribió el código a mano (ya no se autocompleta)
 
@@ -1857,6 +1866,7 @@
       return u.toString();
     }
     function qrShortLink(code) { return qrBaseUrl() + 'q.html?c=' + encodeURIComponent(code); }
+    function qrEventLink(id) { return qrBaseUrl() + 'inscripcion.html?evento=' + encodeURIComponent(id); }
     function qrCodeFromText(t) {
       return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
         .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -1867,30 +1877,83 @@
       el.classList.toggle('hidden', !msg);
     }
 
+    // ---- A dónde lleva un QR: lo que elige el administrador <-> lo que se guarda ----
+    function qrTargetOptionsHtml() {
+      const opts = [
+        '<option value="mode:next_event">El próximo evento con inscripciones abiertas (automático)</option>',
+        '<option value="mode:event_list">Lista de eventos abiertos (la persona elige)</option>'
+      ];
+      if (state.events.length) {
+        opts.push('<optgroup label="Un evento en particular">');
+        state.events.forEach(e => opts.push('<option value="event:' + esc(e.id) + '">' + esc(e.title) + '</option>'));
+        opts.push('</optgroup>');
+      }
+      opts.push('<option value="url">Otro enlace…</option>');
+      return opts.join('');
+    }
+
+    // Devuelve { mode, destination_url } listo para guardar, o { error }
+    function qrResolveTarget(target, destText) {
+      if (target === 'mode:next_event') return { mode: 'next_event', destination_url: null };
+      if (target === 'mode:event_list') return { mode: 'event_list', destination_url: null };
+      if (target && target.indexOf('event:') === 0) return { mode: 'url', destination_url: qrEventLink(target.slice(6)) };
+      const dest = String(destText || '').trim();
+      let ok = false;
+      try { const u = new URL(dest); ok = (u.protocol === 'https:' || u.protocol === 'http:'); } catch (e) {}
+      if (!ok) return { error: 'El enlace debe estar completo y empezar con https://' };
+      return { mode: 'url', destination_url: dest };
+    }
+
+    // Al revés: de lo guardado a lo que se muestra en el selector
+    function qrTargetFromLink(q) {
+      if (q.mode === 'next_event') return { target: 'mode:next_event', dest: '' };
+      if (q.mode === 'event_list') return { target: 'mode:event_list', dest: '' };
+      const ev = state.events.find(e => qrEventLink(e.id) === q.destination_url);
+      return ev ? { target: 'event:' + ev.id, dest: '' } : { target: 'url', dest: q.destination_url || '' };
+    }
+
+    function qrSchedText(s) {
+      if (s.mode === 'next_event') return 'el próximo evento abierto';
+      if (s.mode === 'event_list') return 'la lista de eventos abiertos';
+      const ev = state.events.find(e => qrEventLink(e.id) === s.destination_url);
+      return ev ? 'el evento «' + ev.title + '»' : String(s.destination_url || '');
+    }
+
+    function qrFmt(iso) {
+      const d = new Date(iso);
+      return isNaN(d) ? '' : d.toLocaleString('es-HN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    }
+
     async function loadQrLinks() {
-      const { data, error } = await supabaseClient.from('qr_links').select('*').order('created_at', { ascending: false });
-      if (error) {
-        console.error('No se pudieron cargar los QR dinámicos', error);
-        qrLinks = [];
-        showToast('No se pudieron cargar los QR dinámicos. ¿Ya corriste migracion_qr_dinamicos.sql en Supabase?', 'error');
+      const sync = await supabaseClient.rpc('qr_panel_sync');   // aplica los cambios programados que ya vencieron
+      if (sync.error) console.warn('qr_panel_sync no disponible', sync.error);
+      const [links, scheds] = await Promise.all([
+        supabaseClient.from('qr_links').select('*').order('created_at', { ascending: false }),
+        supabaseClient.from('qr_schedules').select('*').is('applied_at', null).order('run_at', { ascending: true })
+      ]);
+      if (links.error || scheds.error) {
+        console.error('No se pudieron cargar los QR dinámicos', links.error || scheds.error);
+        qrLinks = []; qrSchedules = [];
+        showToast('No se pudieron cargar los QR dinámicos. ¿Ya corriste la versión nueva de migracion_qr_dinamicos.sql en Supabase?', 'error');
         return false;
       }
-      qrLinks = data || [];
+      qrLinks = links.data || [];
+      qrSchedules = scheds.data || [];
       return true;
     }
 
-    function qrFillEventPicker() {
-      const sel = document.getElementById('qrm-event');
-      const opts = ['<option value="">— Elegir un evento (opcional) —</option>'];
-      state.events.forEach(e => opts.push('<option value="' + esc(e.id) + '">' + esc(e.title) + '</option>'));
-      sel.innerHTML = opts.join('');
+    function qrFillTargetSelect() {
+      document.getElementById('qrm-target').innerHTML = qrTargetOptionsHtml();
+    }
+    function qrToggleDest() {
+      document.getElementById('qrm-dest-box').classList.toggle('hidden', document.getElementById('qrm-target').value !== 'url');
     }
 
     async function openQrManager() {
       if (isStaffRole()) return showToast('Solo un administrador puede gestionar los QR dinámicos.', 'warning');
       if (!supabaseClient) return showToast('Se necesita conexión con Supabase para usar los QR dinámicos.', 'error');
+      qrFillTargetSelect();
       qrResetForm();
-      qrFillEventPicker();
       const local = /^(localhost|127\.|\[?::1)/.test(location.hostname) || location.protocol === 'file:';
       const hasBase = !!String((window.APP_CONFIG && window.APP_CONFIG.QR_BASE_URL) || '').trim();
       document.getElementById('qrm-warn').classList.toggle('hidden', !(local && !hasBase));
@@ -1906,8 +1969,11 @@
       qrEditingCode = null;
       qrCodeTouched = false;
       document.getElementById('qrm-form').reset();
-      document.getElementById('qrm-code').readOnly = false;
-      document.getElementById('qrm-code').style.opacity = '';
+      const codeInput = document.getElementById('qrm-code');
+      codeInput.readOnly = false;
+      codeInput.style.opacity = '';
+      document.getElementById('qrm-target').value = 'mode:next_event';
+      qrToggleDest();
       document.getElementById('qrm-form-title').textContent = 'Nuevo QR';
       document.getElementById('qrm-save').textContent = 'Crear QR';
       document.getElementById('qrm-cancel').classList.add('hidden');
@@ -1923,13 +1989,17 @@
       codeInput.value = q.code;
       codeInput.readOnly = true;               // el código va dentro del QR impreso: no se cambia
       codeInput.style.opacity = '0.6';
-      document.getElementById('qrm-dest').value = q.destination_url;
-      document.getElementById('qrm-event').value = '';
+      const t = qrTargetFromLink(q);
+      document.getElementById('qrm-target').value = t.target;
+      document.getElementById('qrm-dest').value = t.dest;
+      qrToggleDest();
+      document.getElementById('qrm-fb-msg').value = q.fallback_message || '';
+      document.getElementById('qrm-fb-url').value = q.fallback_url || '';
       document.getElementById('qrm-form-title').textContent = 'Editar: ' + q.name;
       document.getElementById('qrm-save').textContent = 'Guardar cambios';
       document.getElementById('qrm-cancel').classList.remove('hidden');
       qrShowError('');
-      document.getElementById('qrm-dest').focus();
+      document.getElementById('qrm-target').focus();
       document.getElementById('qrm-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
@@ -1938,14 +2008,20 @@
       qrShowError('');
       const name = document.getElementById('qrm-name').value.trim();
       const code = document.getElementById('qrm-code').value.trim().toLowerCase();
-      const dest = document.getElementById('qrm-dest').value.trim();
       if (!name) return qrShowError('Escribe un nombre para reconocer este QR.');
       if (!qrEditingCode && !/^[a-z0-9][a-z0-9_-]{1,39}$/.test(code)) {
         return qrShowError('El código debe tener de 2 a 40 caracteres: letras minúsculas, números, guion o guion bajo.');
       }
-      let okUrl = false;
-      try { const u = new URL(dest); okUrl = (u.protocol === 'https:' || u.protocol === 'http:'); } catch (e) {}
-      if (!okUrl) return qrShowError('El destino debe ser un enlace completo que empiece con https://');
+      const t = qrResolveTarget(document.getElementById('qrm-target').value, document.getElementById('qrm-dest').value);
+      if (t.error) return qrShowError(t.error);
+      const fbMsg = document.getElementById('qrm-fb-msg').value.trim();
+      const fbUrl = document.getElementById('qrm-fb-url').value.trim();
+      if (fbUrl) {
+        let okFb = false;
+        try { const u = new URL(fbUrl); okFb = (u.protocol === 'https:' || u.protocol === 'http:'); } catch (e) {}
+        if (!okFb) return qrShowError('El enlace del mensaje de respaldo debe empezar con https://');
+      }
+      const fields = { name, mode: t.mode, destination_url: t.destination_url, fallback_message: fbMsg || null, fallback_url: fbUrl || null };
 
       const btn = document.getElementById('qrm-save');
       btn.disabled = true;
@@ -1953,21 +2029,22 @@
         let res;
         if (qrEditingCode) {
           res = await supabaseClient.from('qr_links')
-            .update({ name, destination_url: dest, updated_at: new Date().toISOString() })
+            .update({ ...fields, updated_at: new Date().toISOString() })
             .eq('code', qrEditingCode).select('code');
         } else {
-          res = await supabaseClient.from('qr_links').insert({ name, code, destination_url: dest }).select('code');
+          res = await supabaseClient.from('qr_links').insert({ code, ...fields }).select('code');
         }
         if (res.error || !res.data || res.data.length === 0) {
           console.error('No se pudo guardar el QR', res.error);
           if (res.error && res.error.code === '23505') return qrShowError('Ese código ya existe. Elige otro.');
+          if (res.error && /mode|fallback/.test(res.error.message || '')) return qrShowError('Falta actualizar la base de datos: corre la versión nueva de migracion_qr_dinamicos.sql en Supabase.');
           return qrShowError('No se pudo guardar' + (res.error ? ': ' + res.error.message : ' (sin permiso). Cierra sesión y vuelve a entrar.'));
         }
         const wasEditing = !!qrEditingCode;
         qrResetForm();
         await loadQrLinks();
         renderQrLinks();
-        showToast(wasEditing ? 'Destino actualizado. El QR impreso ya lleva al nuevo enlace.' : 'QR creado. Ya puedes descargarlo e imprimirlo.', 'success');
+        showToast(wasEditing ? 'Cambios guardados. El QR impreso ya usa el nuevo destino.' : 'QR creado. Ya puedes descargarlo e imprimirlo.', 'success');
       } finally {
         btn.disabled = false;
       }
@@ -1979,29 +2056,54 @@
         box.innerHTML = '<p class="text-xs text-slate-400">Aún no tienes QR dinámicos. Crea el primero arriba (por ejemplo, <span class="font-mono">bienvenida</span>).</p>';
         return;
       }
+      const inputCls = 'w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500';
+      const btn = 'px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium rounded-lg border border-slate-700 transition';
+      const call = (fn, c) => 'onclick="' + fn + '(\'' + c + '\')"';
       box.innerHTML = qrLinks.map(q => {
         const c = esc(q.code);
-        const last = q.last_scan_at ? new Date(q.last_scan_at).toLocaleString('es-HN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+        const last = q.last_scan_at ? qrFmt(q.last_scan_at) : null;
         const badge = q.active
           ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">Activo</span>'
           : '<span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">Apagado</span>';
-        const btn = 'px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-medium rounded-lg border border-slate-700 transition';
+        const mode = q.mode || 'url';
+        const leadsTo = mode === 'next_event' ? 'el próximo evento con inscripciones abiertas (automático)'
+          : mode === 'event_list' ? 'una lista de los eventos con inscripciones abiertas'
+          : '<a href="' + esc(safeUrl(q.destination_url)) + '" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 underline">' + esc(q.destination_url) + '</a>';
+        const pending = qrSchedules.filter(s => s.qr_code === q.code).map(s =>
+          '<div class="flex items-start justify-between gap-2 text-[11px] text-sky-300 bg-sky-500/10 border border-sky-500/20 rounded-lg px-2.5 py-1.5">' +
+            '<span>El ' + esc(qrFmt(s.run_at)) + ' pasará a llevar a ' + esc(qrSchedText(s)) + '</span>' +
+            '<button type="button" onclick="deleteQrSchedule(' + Number(s.id) + ')" class="text-sky-300 hover:text-white underline" style="flex-shrink:0">Quitar</button>' +
+          '</div>').join('');
         return '' +
           '<div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex gap-3">' +
             '<div style="flex-shrink:0"><div class="bg-white rounded-xl inline-block" style="padding:6px"><div id="qrm-thumb-' + c + '"></div></div></div>' +
             '<div class="flex-1 space-y-1.5" style="min-width:0">' +
               '<div class="flex items-center gap-2 flex-wrap"><p class="text-sm font-semibold text-white" style="overflow-wrap:anywhere">' + esc(q.name) + '</p>' + badge + '</div>' +
               '<p class="text-[10px] font-mono text-slate-500 break-all">' + esc(qrShortLink(q.code)) + '</p>' +
-              '<p class="text-[11px] text-slate-400 break-all">Lleva a: <a href="' + esc(safeUrl(q.destination_url)) + '" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 underline">' + esc(q.destination_url) + '</a></p>' +
+              '<p class="text-[11px] text-slate-400 break-all">Lleva a: ' + leadsTo + '</p>' +
+              (q.fallback_message ? '<p class="text-[10px] text-slate-500">Si no hay evento abierto dice: «' + esc(q.fallback_message) + '»</p>' : '') +
+              pending +
               '<p class="text-[10px] text-slate-500">' + (Number(q.scans) || 0) + ' escaneos' + (last ? ' · último: ' + esc(last) : '') + '</p>' +
               '<div class="flex flex-wrap gap-1.5 pt-1">' +
-                '<button type="button" onclick="startEditQr(\'' + c + '\')" class="' + btn + '">Cambiar destino</button>' +
-                '<button type="button" onclick="downloadQrLink(\'' + c + '\',\'poster\')" class="' + btn + '">Descargar con título</button>' +
-                '<button type="button" onclick="downloadQrLink(\'' + c + '\',\'plain\')" class="' + btn + '">Solo el QR</button>' +
-                '<button type="button" onclick="copyQrShortLink(\'' + c + '\')" class="' + btn + '">Copiar enlace</button>' +
-                '<button type="button" onclick="toggleQrActive(\'' + c + '\')" class="' + btn + '">' + (q.active ? 'Apagar' : 'Activar') + '</button>' +
-                '<button type="button" onclick="deleteQrLink(\'' + c + '\')" class="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-500/10 text-rose-300 text-[11px] font-medium rounded-lg border border-rose-500/40 transition">Eliminar</button>' +
+                '<button type="button" ' + call('startEditQr', c) + ' class="' + btn + '">Editar</button>' +
+                '<button type="button" ' + call('toggleQrSched', c) + ' class="' + btn + '">Programar cambio</button>' +
+                '<button type="button" ' + call('toggleQrHistory', c) + ' class="' + btn + '">Historial</button>' +
+                '<button type="button" ' + call('testQrLink', c) + ' title="Abre el QR como lo vería quien lo escanea (cuenta como un escaneo)" class="' + btn + '">Probar</button>' +
+                '<button type="button" ' + call('downloadQrLink', c).replace(')"', ',\'poster\')"') + ' class="' + btn + '">Descargar con título</button>' +
+                '<button type="button" ' + call('downloadQrLink', c).replace(')"', ',\'plain\')"') + ' class="' + btn + '">Solo el QR</button>' +
+                '<button type="button" ' + call('copyQrShortLink', c) + ' class="' + btn + '">Copiar enlace</button>' +
+                '<button type="button" ' + call('toggleQrActive', c) + ' class="' + btn + '">' + (q.active ? 'Apagar' : 'Activar') + '</button>' +
+                '<button type="button" ' + call('deleteQrLink', c) + ' class="px-2.5 py-1.5 bg-rose-950/60 hover:bg-rose-500/10 text-rose-300 text-[11px] font-medium rounded-lg border border-rose-500/40 transition">Eliminar</button>' +
               '</div>' +
+              '<div id="qrs-box-' + c + '" class="hidden space-y-2 pt-2 border-t border-slate-800">' +
+                '<p class="text-[11px] font-semibold text-slate-300">Programar un cambio de destino</p>' +
+                '<input type="datetime-local" id="qrs-when-' + c + '" class="' + inputCls + '">' +
+                '<select id="qrs-target-' + c + '" onchange="qrSchedToggle(\'' + c + '\')" class="' + inputCls + '">' + qrTargetOptionsHtml() + '</select>' +
+                '<input type="url" id="qrs-dest-' + c + '" maxlength="2000" placeholder="https://..." class="hidden ' + inputCls + '">' +
+                '<div class="flex justify-end"><button type="button" ' + call('saveQrSchedule', c) + ' class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold rounded-lg transition">Programar</button></div>' +
+                '<p class="text-[10px] text-slate-500">La hora es la de tu dispositivo. El cambio se aplica solo, apenas alguien escanee el QR (o abras este panel) después de esa hora.</p>' +
+              '</div>' +
+              '<div id="qrs-hist-' + c + '" class="hidden space-y-1 pt-2 border-t border-slate-800"></div>' +
             '</div>' +
           '</div>';
       }).join('');
@@ -2009,6 +2111,70 @@
         const t = document.getElementById('qrm-thumb-' + q.code);
         if (t) new QRCode(t, { text: qrShortLink(q.code), width: 88, height: 88, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
       });
+    }
+
+    function toggleQrSched(code) {
+      document.getElementById('qrs-box-' + code)?.classList.toggle('hidden');
+    }
+    function qrSchedToggle(code) {
+      const isUrl = document.getElementById('qrs-target-' + code).value === 'url';
+      document.getElementById('qrs-dest-' + code).classList.toggle('hidden', !isUrl);
+    }
+
+    async function saveQrSchedule(code) {
+      const when = document.getElementById('qrs-when-' + code).value;
+      if (!when) return showToast('Elige la fecha y la hora del cambio.', 'warning');
+      const runAt = new Date(when);
+      if (isNaN(runAt) || runAt.getTime() <= Date.now() + 30000) return showToast('La fecha y la hora deben estar en el futuro.', 'warning');
+      const t = qrResolveTarget(document.getElementById('qrs-target-' + code).value, document.getElementById('qrs-dest-' + code).value);
+      if (t.error) return showToast(t.error, 'warning');
+      const { error } = await supabaseClient.from('qr_schedules')
+        .insert({ qr_code: code, run_at: runAt.toISOString(), mode: t.mode, destination_url: t.destination_url });
+      if (error) {
+        console.error('No se pudo programar el cambio', error);
+        return showToast('No se pudo programar el cambio: ' + error.message, 'error');
+      }
+      await loadQrLinks();
+      renderQrLinks();
+      showToast('Cambio programado para el ' + qrFmt(runAt.toISOString()) + '.', 'success');
+    }
+
+    async function deleteQrSchedule(id) {
+      if (!confirm('¿Quitar este cambio programado?')) return;
+      const { error } = await supabaseClient.from('qr_schedules').delete().eq('id', id);
+      if (error) return showToast('No se pudo quitar: ' + error.message, 'error');
+      await loadQrLinks();
+      renderQrLinks();
+      showToast('Cambio programado quitado.', 'success');
+    }
+
+    async function toggleQrHistory(code) {
+      const box = document.getElementById('qrs-hist-' + code);
+      if (!box) return;
+      if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
+      box.classList.remove('hidden');
+      box.innerHTML = '<p class="text-[11px] text-slate-400">Cargando...</p>';
+      const { data, error } = await supabaseClient.from('qr_history').select('*')
+        .eq('qr_code', code).order('changed_at', { ascending: false }).limit(30);
+      if (error) {
+        box.innerHTML = '<p class="text-[11px] text-rose-300">No se pudo cargar el historial.</p>';
+        return;
+      }
+      if (!data || !data.length) {
+        box.innerHTML = '<p class="text-[11px] text-slate-400">Aún no hay cambios registrados.</p>';
+        return;
+      }
+      box.innerHTML = '<p class="text-[11px] font-semibold text-slate-300">Historial (últimos 30 cambios)</p>' + data.map(h =>
+        '<div class="text-[11px] text-slate-400 break-all">' +
+          '<span class="text-slate-500">' + esc(qrFmt(h.changed_at)) + '</span> · ' +
+          '<span class="text-slate-300">' + esc(h.action) + '</span>' +
+          (h.detail ? ': ' + esc(h.detail) : '') +
+          ' <span class="text-slate-500">(' + esc(h.changed_by || '—') + ')</span>' +
+        '</div>').join('');
+    }
+
+    function testQrLink(code) {
+      window.open(qrShortLink(code), '_blank', 'noopener');
     }
 
     async function toggleQrActive(code) {
@@ -2087,12 +2253,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('qrm-form')?.addEventListener('submit', saveQrLink);
-      // Al elegir un evento, el destino se llena con el enlace de inscripción de ese evento
-      document.getElementById('qrm-event')?.addEventListener('change', (e) => {
-        const id = e.target.value;
-        if (!id) return;
-        document.getElementById('qrm-dest').value = qrBaseUrl() + 'inscripcion.html?evento=' + encodeURIComponent(id);
-      });
+      document.getElementById('qrm-target')?.addEventListener('change', qrToggleDest);
       // El código se sugiere a partir del nombre mientras no se escriba a mano (solo al crear)
       document.getElementById('qrm-name')?.addEventListener('input', (e) => {
         if (!qrEditingCode && !qrCodeTouched) document.getElementById('qrm-code').value = qrCodeFromText(e.target.value);

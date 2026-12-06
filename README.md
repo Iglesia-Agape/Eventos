@@ -17,13 +17,17 @@ Es una página estática (sin servidor propio): HTML + JavaScript en GitHub Page
 - **Inscribir y editar desde el panel:** el administrador puede registrar personas en la puerta (aunque el evento esté cerrado o lleno, y sin celular ni edad) y corregir nombre, celular o edad sin borrar y volver a inscribir.
 - **Cupos y duplicados:** el cupo máximo y el nombre + celular repetido se controlan en la base de datos.
 
+- **QR dinámicos:** el botón *QR dinámicos* del panel (solo administradores) crea códigos QR **permanentes** cuyo destino se puede cambiar cuando quieras. El QR impreso lleva siempre a `q.html?c=CODIGO`, y esa página decide a dónde ir: al **próximo evento con inscripciones abiertas** (automático, no hay que tocar nada entre eventos), a una **lista de eventos abiertos** para que la persona elija, a **un evento o enlace fijo**, o a un **mensaje de respaldo** si no hay evento abierto o el QR está apagado. Permite **programar cambios** de destino a una fecha y hora, guarda un **historial** de quién cambió qué, cuenta los escaneos y se descarga con título o solo el QR. Ver "QR dinámicos" más abajo.
+
 ## Archivos
 
 | Archivo | Para qué sirve |
 |---|---|
 | `index.html` | Panel de administración |
 | `inscripcion.html` + `inscripcion.js` | Página pública de inscripción |
-| `config.js` | URLs y claves públicas (Supabase y Apps Script) |
+| `q.html` + `q.js` | Redirección de los QR dinámicos (lo que abre quien escanea) |
+| `migracion_qr_dinamicos.sql` | Agrega (o actualiza) las tablas y funciones de los QR dinámicos: destinos, mensaje de respaldo, cambios programados e historial (se puede repetir sin problema) |
+| `config.js` | URLs y claves públicas (Supabase y Apps Script) y `QR_BASE_URL` (dominio para los QR) |
 | `estilos.css` | Tailwind ya compilado (ver nota abajo) |
 | `tailwind.config.js`, `entrada.css` | Archivos para volver a generar `estilos.css` |
 | `supabase_schema.sql` | Esquema completo de la base de datos y sus políticas de seguridad |
@@ -69,6 +73,28 @@ window.APP_CONFIG = {
 
 ### 5. Mantener Supabase activo (opcional, recomendado)
 El workflow necesita dos secretos en **Settings > Secrets and variables > Actions**: `SUPABASE_URL` y `SUPABASE_ANON_KEY`. Si Supabase no responde, GitHub te avisa por correo.
+
+### 6. QR dinámicos (opcional)
+1. **Supabase > SQL Editor:** pega y ejecuta `migracion_qr_dinamicos.sql`.
+2. En `config.js`, pon tu dominio definitivo en `QR_BASE_URL` (por ejemplo `"https://eventos.tuiglesia.org"`). **Es lo más importante:** el QR impreso lleva ese dominio, así que debe ser uno que controles para siempre.
+3. Sube `q.html`, `q.js`, `config.js` e `index.html` al sitio (Cloudflare).
+4. En el panel, botón **QR dinámicos** > crea uno (por ejemplo, código `bienvenida`) con *El próximo evento con inscripciones abiertas*, y descarga el QR para imprimirlo.
+5. Listo: entre un evento y otro no hay que hacer nada. Si prefieres controlarlo a mano, en **Editar** eliges un evento en particular, la lista de eventos abiertos u otro enlace.
+
+**Qué es un "evento abierto":** acepta inscripciones (interruptor, fecha límite y cierre automático del evento), tiene cupo y no empezó hace más de 12 horas. Si hay varios, el de fecha más próxima va primero; un evento cuya fecha no se pueda leer queda al final.
+
+**Opciones de cada QR**
+- **Mensaje de respaldo:** lo que se muestra si no hay evento abierto o si el QR está apagado (y un botón opcional). Si lo dejas vacío, dice "Por ahora no hay inscripciones abiertas" y lleva a agapehn.org.
+- **Programar cambio:** "el 20 de diciembre a las 9:00, este QR pasa a llevar a ...". Se aplica solo en cuanto alguien escanee el QR (o abras el panel) después de esa hora. La hora es la de tu dispositivo.
+- **Historial:** cada creación, edición, apagado, eliminación y cambio programado queda registrado con el correo de quien lo hizo. El historial de un QR eliminado se conserva.
+- **Probar:** abre el QR como lo vería quien lo escanea (cuenta como un escaneo).
+- **Apagar** muestra el mensaje de respaldo (sirve para pausarlo). **Eliminar** lo borra y el QR impreso deja de funcionar.
+
+**Notas**
+- El código del enlace (`bienvenida`) no se puede cambiar después: va dentro del QR.
+- Los escaneos se cuentan cada vez que alguien abre el enlace (algunas vistas previas automáticas de WhatsApp o redes pueden sumar de más).
+- Si ya habías corrido una versión anterior de `migracion_qr_dinamicos.sql`, vuelve a ejecutar la nueva: la actualiza sin borrar tus QR.
+- Seguridad: solo el administrador puede ver y editar las tablas `qr_links`, `qr_schedules` y `qr_history`; el público solo puede pedirle a `qr_resolve` qué hacer con un código, y los destinos deben empezar con `http://` o `https://`.
 
 ## Notas para quien mantenga el código
 
