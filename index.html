@@ -492,6 +492,16 @@
 
             <div class="sm:col-span-2">
               <label class="flex items-start gap-2.5 cursor-pointer select-none">
+                <input type="checkbox" id="new-group-reg" class="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 accent-indigo-500">
+                <span>
+                  <span class="block text-xs font-medium text-slate-300">Permitir inscribir a varias personas en un mismo formulario (inscripción grupal)</span>
+                  <span class="block text-[10px] text-slate-400 mt-0.5">Si está apagado, cada persona se inscribe por separado. Si está encendido, quien llena el formulario puede agregar acompañantes; en eventos de pago cada persona elige su forma de pago y sube su propio comprobante.</span>
+                </span>
+              </label>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="flex items-start gap-2.5 cursor-pointer select-none">
                 <input type="checkbox" id="new-auto-close" class="mt-0.5 w-4 h-4 rounded border-slate-700 bg-slate-950 accent-indigo-500">
                 <span>
                   <span class="block text-xs font-medium text-slate-300">Cerrar las inscripciones automáticamente cuando comience el evento</span>
@@ -1270,6 +1280,7 @@
         autoClose: !!e.auto_close,
         registrationDeadline: e.registration_deadline || '',
         endDate: e.end_date || '',
+        groupRegistration: e.group_registration === true,
         formFields: FormFields.normalizeFormFields(e.form_fields)
       };
     }
@@ -3039,6 +3050,7 @@ function closePassModal() {
       document.getElementById('new-auto-close').checked = !!evt.autoClose;
       document.getElementById('new-reg-deadline').value = evt.registrationDeadline || '';
       document.getElementById('new-end-date').value = evt.endDate || '';
+      document.getElementById('new-group-reg').checked = !!evt.groupRegistration;
       draftFormFields = FormFields.normalizeFormFields(evt.formFields);
       renderFieldsEditor();
 
@@ -3086,6 +3098,7 @@ function closePassModal() {
       const autoClose = document.getElementById('new-auto-close').checked;
       const regDeadline = document.getElementById('new-reg-deadline').value || '';
       const endDate = document.getElementById('new-end-date').value || '';
+      const groupReg = document.getElementById('new-group-reg').checked;
       const fieldsPack = collectFormFieldsForSave();
       if (fieldsPack.error) return showToast(fieldsPack.error, 'warning');
       if (!title) return showToast('Escribe el nombre del evento.', 'warning');
@@ -3106,6 +3119,7 @@ function closePassModal() {
       if (autoClose !== !!evt.autoClose) changes.auto_close = autoClose;
       if (regDeadline !== (evt.registrationDeadline || '')) changes.registration_deadline = regDeadline || null;
       if (endDate !== (evt.endDate || '')) changes.end_date = endDate || null;
+      if (groupReg !== !!evt.groupRegistration) changes.group_registration = groupReg;
       let newImageUrl = evt.imageUrl || '';
       let imageWarning = '';
       if (pendingImageFile) {
@@ -3132,7 +3146,7 @@ function closePassModal() {
       }
 
       const oldImage = evt.imageUrl;
-      Object.assign(evt, { title, date, capacity, price, bankInfo, description: desc, imageUrl: newImageUrl, autoClose, registrationDeadline: regDeadline, endDate, formFields: fieldsPack.fields });
+      Object.assign(evt, { title, date, capacity, price, bankInfo, description: desc, imageUrl: newImageUrl, autoClose, registrationDeadline: regDeadline, endDate, groupRegistration: groupReg, formFields: fieldsPack.fields });
       if ('image_url' in changes && oldImage && oldImage !== newImageUrl) removeStoredImage(oldImage);
       saveLocalData();
 
@@ -4089,6 +4103,7 @@ function closePassModal() {
       const autoClose = document.getElementById('new-auto-close').checked;
       const regDeadline = document.getElementById('new-reg-deadline').value || '';
       const endDate = document.getElementById('new-end-date').value || '';
+      const groupReg = document.getElementById('new-group-reg').checked;
       if (endDate && endDate < date.slice(0, 10)) {
         btn.disabled = false; btn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> Crear Evento`; lucide.createIcons();
         return showToast('El último día no puede ser antes del primer día del evento.', 'warning');
@@ -4124,6 +4139,7 @@ function closePassModal() {
         autoClose,
         registrationDeadline: regDeadline,
         endDate,
+        groupRegistration: groupReg,
         formFields: fieldsPack.fields
       };
 
@@ -4151,6 +4167,7 @@ function closePassModal() {
           ...(newEvent.autoClose ? { auto_close: true } : {}),
           ...(newEvent.registrationDeadline ? { registration_deadline: newEvent.registrationDeadline } : {}),
           ...(newEvent.endDate ? { end_date: newEvent.endDate } : {}),
+          ...(newEvent.groupRegistration ? { group_registration: true } : {}),
           form_fields: newEvent.formFields
         }]);
         if (insErr) {

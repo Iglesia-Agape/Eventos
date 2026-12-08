@@ -43,12 +43,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const COLS = 'id,title,date,capacity,is_paid,price,bank_info,description,drive_folder_id';
   // Se prueban de más a menos columnas, por si alguna (imagen, cierre de inscripciones, campos) aún no existe en la base
   let data = null, error = null;
-  for (const extra of [',image_url,registration_open,auto_close,registration_deadline,form_fields', ',image_url,registration_open,auto_close,registration_deadline', ',image_url,registration_open,auto_close', ',image_url', '']) {
+  for (const extra of [',image_url,registration_open,auto_close,registration_deadline,form_fields,group_registration', ',image_url,registration_open,auto_close,registration_deadline,form_fields', ',image_url,registration_open,auto_close,registration_deadline', ',image_url,registration_open,auto_close', ',image_url', '']) {
     ({ data, error } = await sb.from('events').select(COLS + extra).eq('id', id).maybeSingle());
     if (!error) break;
   }
   if (error || !data) return showMsg('🔍', 'Evento no encontrado', 'El enlace es inválido o el evento ya no está disponible.');
-  evt = { id: data.id, title: data.title, date: data.date, capacity: data.capacity, isPaid: data.is_paid, price: parseFloat(data.price) || 0, description: data.description, driveFolderId: data.drive_folder_id, imageUrl: data.image_url || '', registrationOpen: data.registration_open !== false, autoClose: !!data.auto_close, registrationDeadline: data.registration_deadline || '', formFields: (window.FormFields ? FormFields.normalizeFormFields(data.form_fields) : []) };
+  evt = { id: data.id, title: data.title, date: data.date, capacity: data.capacity, isPaid: data.is_paid, price: parseFloat(data.price) || 0, description: data.description, driveFolderId: data.drive_folder_id, imageUrl: data.image_url || '', registrationOpen: data.registration_open !== false, autoClose: !!data.auto_close, registrationDeadline: data.registration_deadline || '', groupRegistration: data.group_registration === true, formFields: (window.FormFields ? FormFields.normalizeFormFields(data.form_fields) : []) };
 
   myPasses = loadPasses(); myPass = myPasses.length ? myPasses[myPasses.length - 1] : null;
   // La imagen del evento empieza a descargarse YA, mientras se consultan los cupos (antes esperaba a que terminara esa consulta)
@@ -161,6 +161,8 @@ function renderEvent(spots) {
   $('ev-countdown').classList.toggle('hidden', !cd);
   if (window.FormFields) FormFields.renderFormFields($('dyn-fields'), evt.formFields, { prefix: 'f-', occupancy });
   formShownAt = Date.now();
+  $('group-box').classList.toggle('hidden', !evt.groupRegistration);
+  renumberCompanions();
   updateTotals();
 }
 
@@ -202,8 +204,11 @@ const totalNow = () => {
   return { base, total: Math.round(total * 100) / 100, lines };
 };
 // ¿Hay que pagar ahora? En eventos con precios por opción, solo si el total es mayor que 0
-const payNow = () => !!evt && evt.isPaid && (!priced() || totalNow().total > 0);   // (con grupo: suma de todos)
-const needsProof = () => payNow() && ['BAC Credomatic', 'PayPal'].includes($('f-method').value);
+// Cada persona paga y sube su propio comprobante (px = 'f-' para quien inscribe, 'g1-'... para acompañantes)
+const payFor = (px) => !!evt && evt.isPaid && (!priced() || totalOf(px).total > 0);
+const proofMethod = (m) => ['BAC Credomatic', 'PayPal'].includes(m);
+const payNow = () => payFor('f-');
+const needsProof = () => payNow() && proofMethod($('f-method').value);
 const fmtL = (n) => 'L. ' + Number(n).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function updateTotals() {
   const box = $('total-box');
@@ -225,10 +230,17 @@ function updateTotals() {
     if (!t.lines.length && t.base === 0) add('Elige las opciones que quieras: las que tienen costo se suman aquí.', '');
     $('total-amount').textContent = fmtL(t.total);
   }
-  const pay = payNow();
-  $('pay-channels').classList.toggle('hidden', !pay);
+  const pay = payNow(), anyPay = prefixes().some(payFor);
+  $('pay-channels').classList.toggle('hidden', !anyPay);
   $('pay-section').classList.toggle('hidden', !pay);
-  $('btn-submit').textContent = pay ? 'Completar inscripción y obtener pase QR' : 'Confirmar asistencia y obtener pase QR';
+  $('btn-submit').textContent = anyPay ? 'Completar inscripción y obtener pase QR' : 'Confirmar asistencia y obtener pase QR';
+  document.querySelectorAll('#companions [data-prefix]').forEach(w => {
+    const px = w.dataset.prefix, box = w.querySelector('[data-pay]');
+    if (!box) return;
+    box.classList.toggle('hidden', !payFor(px));
+    const m = $(px + 'method');
+    w.querySelector('[data-proof]').classList.toggle('hidden', !(m && proofMethod(m.value)));
+  });
   toggleProof();
 }
 function toggleProof() { $('proof-box').classList.toggle('hidden', !needsProof()); }
@@ -242,7 +254,7 @@ $('btn-mypass').addEventListener('click', () => myPass && showPass(myPass));
 // ---- Acompañantes (inscripción en grupo) ----
 function renumberCompanions() {
   document.querySelectorAll('#companions [data-prefix]').forEach((w, i) => { w.querySelector('[data-title]').textContent = 'Persona ' + (i + 2); });
-  $('btn-add-person').classList.toggle('hidden', prefixes().length >= MAX_GROUP);
+  $('btn-add-person').classList.toggle('hidden', !evt || !evt.groupRegistration || prefixes().length >= MAX_GROUP);
 }
 function addCompanion() {
   if (prefixes().length >= MAX_GROUP) return;
@@ -257,6 +269,15 @@ function addCompanion() {
   rm.addEventListener('click', () => { wrap.remove(); renumberCompanions(); updateTotals(); });
   head.appendChild(title); head.appendChild(rm); wrap.appendChild(head);
   const inner = document.createElement('div'); inner.className = 'space-y-4'; wrap.appendChild(inner);
+  // Pago individual: cada acompañante elige su forma de pago y sube su propio comprobante
+  const payBox = document.createElement('div'); payBox.setAttribute('data-pay', ''); payBox.className = 'hidden space-y-3 pt-3 border-t border-slate-800';
+  const ml = document.createElement('label'); ml.className = 'block text-xs font-medium text-slate-300 mb-1'; ml.htmlFor = px + 'method'; ml.textContent = '¿Cómo pagará esta persona? *';
+  const ms = document.createElement('select'); ms.id = px + 'method'; ms.className = $('f-method').className; ms.innerHTML = $('f-method').innerHTML;
+  const pf = document.createElement('div'); pf.setAttribute('data-proof', ''); pf.className = 'hidden';
+  const pl = document.createElement('label'); pl.className = 'block text-xs font-medium text-slate-300 mb-1'; pl.htmlFor = px + 'proof'; pl.textContent = 'Comprobante de esta persona *';
+  const pi = document.createElement('input'); pi.type = 'file'; pi.id = px + 'proof'; pi.accept = 'image/*,.pdf'; pi.className = 'w-full text-xs text-slate-300';
+  pf.appendChild(pl); pf.appendChild(pi);
+  payBox.appendChild(ml); payBox.appendChild(ms); payBox.appendChild(pf); wrap.appendChild(payBox);
   $('companions').appendChild(wrap);
   FormFields.renderFormFields(inner, evt.formFields, { prefix: px, occupancy });
   // Para ahorrar tiempo: el celular de quien inscribe se copia (se puede cambiar)
@@ -361,13 +382,18 @@ $('reg-form').addEventListener('submit', async (e) => {
     if (seen[k] !== undefined) return formError('Persona ' + (i + 1) + ' y persona ' + (seen[k] + 1) + ' tienen el mismo nombre y celular.');
     seen[k] = i;
   }
-  const pay = payNow();
-  const method = pay ? $('f-method').value : 'Gratuito';
-  const file = $('f-proof').files[0];
-  if (needsProof()) {
-    if (!file) return formError('Adjunta el comprobante o captura de tu pago.');
-    if (!(file.type.startsWith('image/') || file.type === 'application/pdf')) return formError('El comprobante debe ser una foto o un PDF.');
-    if (file.size > MAX_FILE) return formError('El archivo pesa más de 10 MB. Elige uno más liviano.');
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i], who = multi ? 'Persona ' + (i + 1) + ': ' : '';
+    p.pay = payFor(p.px);
+    p.method = p.pay ? $(p.px + 'method').value : 'Gratuito';
+    p.proof = p.pay && proofMethod(p.method);
+    p.file = p.proof ? $(p.px + 'proof').files[0] : null;
+    p.status = p.pay ? (p.proof ? 'En Revisión' : (p.method === 'POS' ? 'Pendiente Pago (POS)' : p.method === 'Efectivo' ? 'Pendiente Pago (Efectivo)' : 'Pendiente Pago')) : 'Exento';
+    if (p.proof) {
+      if (!p.file) return formError(who + 'adjunta el comprobante o captura del pago.');
+      if (!(p.file.type.startsWith('image/') || p.file.type === 'application/pdf')) return formError(who + 'el comprobante debe ser una foto o un PDF.');
+      if (p.file.size > MAX_FILE) return formError(who + 'el archivo pesa más de 10 MB. Elige uno más liviano.');
+    }
   }
 
   const btn = $('btn-submit'), prog = $('progress'), progText = $('progress-text');
@@ -393,25 +419,6 @@ $('reg-form').addEventListener('submit', async (e) => {
     }
 
     const codes = people.map(() => newCode());
-    const payStatus = pay ? (needsProof() ? 'En Revisión' : (method === 'POS' ? 'Pendiente Pago (POS)' : method === 'Efectivo' ? 'Pendiente Pago (Efectivo)' : 'Pendiente Pago')) : 'Exento';
-
-    // El comprobante se sube UNA vez y sirve para todo el grupo
-    let receiptUrl = '';
-    if (needsProof()) {
-      progText.textContent = 'Optimizando foto del comprobante...';
-      const base64Data = await compressImageFile(file);
-      progText.textContent = 'Subiendo comprobante...';
-      const up = await postToGoogleScript({
-        action: 'upload_receipt',
-        folderId: evt.driveFolderId || '',
-        eventName: evt.title,
-        fileDataBase64: base64Data,
-        fileType: file.type.startsWith('image/') ? 'image/jpeg' : file.type,
-        fileName: `EVT-${codes[0]} - ${people[0].name}${multi ? ' (+' + (people.length - 1) + ')' : ''} - ${method}.${file.type === 'application/pdf' ? 'pdf' : 'jpg'}`
-      });
-      if (!up || !up.success) return formError('No pudimos subir tu comprobante. Revisa tu conexión e inténtalo de nuevo.');
-      receiptUrl = up.fileUrl;
-    }
 
     progText.textContent = multi ? 'Inscribiendo al grupo...' : 'Generando tu pase digital...';
     const done = [], failed = [];
@@ -420,9 +427,21 @@ $('reg-form').addEventListener('submit', async (e) => {
       const p = people[i];
       if (stopped) { failed.push({ p, why: stopped }); continue; }
       if (multi) progText.textContent = 'Inscribiendo ' + (i + 1) + ' de ' + people.length + '...';
+      let receiptUrl = '';
+      if (p.proof) {
+        progText.textContent = 'Subiendo comprobante' + (multi ? ' de ' + p.name : '') + '...';
+        const base64Data = await compressImageFile(p.file);
+        const up = await postToGoogleScript({
+          action: 'upload_receipt', folderId: evt.driveFolderId || '', eventName: evt.title, fileDataBase64: base64Data,
+          fileType: p.file.type.startsWith('image/') ? 'image/jpeg' : p.file.type,
+          fileName: `EVT-${codes[i]} - ${p.name} - ${p.method}.${p.file.type === 'application/pdf' ? 'pdf' : 'jpg'}`
+        });
+        if (!up || !up.success) { failed.push({ p, why: 'no se pudo subir el comprobante' }); continue; }
+        receiptUrl = up.fileUrl;
+      }
       const row = {
         id: 'reg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), event_id: evt.id, code: codes[i], name: p.name, phone: p.phone || null,
-        age: Number.isInteger(p.age) ? p.age : null, is_paid: evt.isPaid, payment_method: method, payment_status: payStatus,
+        age: Number.isInteger(p.age) ? p.age : null, is_paid: evt.isPaid, payment_method: p.method, payment_status: p.status,
         receipt_url: receiptUrl, attended: false, created_at: new Date().toISOString(), extra_data: p.extraData
       };
       if (p.tot) row.amount = p.tot.total;   // la base de datos lo vuelve a calcular y es la que manda
@@ -440,7 +459,7 @@ $('reg-form').addEventListener('submit', async (e) => {
         failed.push({ p, why: r.text });
         continue;
       }
-      done.push({ code: codes[i], name: p.name, phone: p.phone, age: p.age, isPaid: evt.isPaid, paymentMethod: method, paymentStatus: payStatus, amount: p.tot ? p.tot.total : (evt.isPaid ? evt.price : 0) });
+      done.push({ code: codes[i], name: p.name, phone: p.phone, age: p.age, isPaid: evt.isPaid, paymentMethod: p.method, paymentStatus: p.status, amount: p.tot ? p.tot.total : (evt.isPaid ? evt.price : 0) });
     }
 
     if (!done.length) {

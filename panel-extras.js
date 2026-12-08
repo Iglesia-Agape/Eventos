@@ -181,6 +181,7 @@
     $('new-bank-info').value = evt.bankInfo || '';
     $('new-desc').value = evt.description || '';
     $('new-auto-close').checked = !!evt.autoClose;
+    $('new-group-reg').checked = !!evt.groupRegistration;
     draftFormFields = JSON.parse(JSON.stringify(FormFields.normalizeFormFields(evt.formFields)));
     renderFieldsEditor();
     var d = $('new-date'); if (d) d.focus();

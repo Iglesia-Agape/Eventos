@@ -1,5 +1,6 @@
 -- =======================================================================
 -- MEJORAS V3  (ejecutar DESPUÉS de migracion_qr_dinamicos.sql; se puede repetir sin problema)
+--   0. Inscripción grupal activable por evento (events.group_registration)
 --   1. Eventos de varios días (events.end_date) y asistencia por día (registrations.attended_days)
 --   2. Protección anti-bots: límite de inscripciones por dirección IP
 --   3. Seguimiento de visitas nuevas (person_follow_up)
@@ -10,6 +11,7 @@
 
 -- 1. EVENTOS DE VARIOS DÍAS ---------------------------------------------
 ALTER TABLE public.events ADD COLUMN IF NOT EXISTS end_date DATE;          -- último día (NULL = evento de un solo día)
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS group_registration BOOLEAN NOT NULL DEFAULT false;  -- permite inscribir a varias personas en un formulario
 ALTER TABLE public.registrations ADD COLUMN IF NOT EXISTS attended_days TEXT[] NOT NULL DEFAULT '{}';  -- días 'AAAA-MM-DD' en que llegó
 
 -- 2. ANTI-BOTS: LÍMITE POR IP ------------------------------------------
