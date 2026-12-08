@@ -160,6 +160,7 @@ function renderEvent(spots) {
   $('ev-countdown').textContent = cd;
   $('ev-countdown').classList.toggle('hidden', !cd);
   if (window.FormFields) FormFields.renderFormFields($('dyn-fields'), evt.formFields, { prefix: 'f-', occupancy });
+  formShownAt = Date.now();
   updateTotals();
 }
 
@@ -186,14 +187,27 @@ function fullChoices(extraData) {
 }
 const cupoMsg = (opt) => 'El cupo de «' + opt + '» se llenó. Elige otra opción para continuar.';
 const priced = () => !!(evt && window.FormFields && FormFields.hasPricing(evt.formFields));
-const totalNow = () => FormFields.computeTotal(evt.formFields, evt.price, FormFields.readAnswers(evt.formFields, 'f-'));
+// ---- Grupo: la persona principal ('f-') + acompañantes ('g1-', 'g2-'...) ----
+const MAX_GROUP = 10;
+let companionN = 0;
+const prefixes = () => ['f-'].concat(Array.from(document.querySelectorAll('#companions [data-prefix]')).map(d => d.dataset.prefix));
+const totalOf = (px) => FormFields.computeTotal(evt.formFields, evt.price, FormFields.readAnswers(evt.formFields, px));
+const totalNow = () => {
+  const pxs = prefixes(), multi = pxs.length > 1;
+  let total = 0, base = 0; const lines = [];
+  pxs.forEach((px, i) => {
+    const t = totalOf(px); total += t.total; base += t.base;
+    t.lines.forEach(l => lines.push({ label: (multi ? 'Persona ' + (i + 1) + ' · ' : '') + l.label, amount: l.amount }));
+  });
+  return { base, total: Math.round(total * 100) / 100, lines };
+};
 // ¿Hay que pagar ahora? En eventos con precios por opción, solo si el total es mayor que 0
-const payNow = () => !!evt && evt.isPaid && (!priced() || totalNow().total > 0);
+const payNow = () => !!evt && evt.isPaid && (!priced() || totalNow().total > 0);   // (con grupo: suma de todos)
 const needsProof = () => payNow() && ['BAC Credomatic', 'PayPal'].includes($('f-method').value);
 const fmtL = (n) => 'L. ' + Number(n).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function updateTotals() {
   const box = $('total-box');
-  const showBox = !!evt && evt.isPaid && priced();
+  const showBox = !!evt && evt.isPaid && (priced() || prefixes().length > 1);
   box.classList.toggle('hidden', !showBox);
   if (showBox) {
     const t = totalNow();
@@ -206,7 +220,7 @@ function updateTotals() {
       const b = document.createElement('span'); b.className = 'font-mono whitespace-nowrap'; b.textContent = amount;
       d.appendChild(a); d.appendChild(b); lines.appendChild(d);
     };
-    if (t.base > 0) add('Inscripción', fmtL(t.base));
+    if (t.base > 0) add(prefixes().length > 1 ? 'Inscripción (' + prefixes().length + ' personas)' : 'Inscripción', fmtL(t.base));
     t.lines.forEach(l => add(l.label, '+ ' + fmtL(l.amount)));
     if (!t.lines.length && t.base === 0) add('Elige las opciones que quieras: las que tienen costo se suman aquí.', '');
     $('total-amount').textContent = fmtL(t.total);
@@ -220,9 +234,39 @@ function updateTotals() {
 function toggleProof() { $('proof-box').classList.toggle('hidden', !needsProof()); }
 $('f-method').addEventListener('change', toggleProof);
 $('dyn-fields').addEventListener('change', updateTotals);
+$('companions').addEventListener('change', updateTotals);
 $('f-proof').addEventListener('change', (e) => { const f = e.target.files[0]; $('proof-name').textContent = f ? '✓ ' + f.name + ' (' + Math.round(f.size / 1024) + ' KB)' : 'Máximo 10 MB. Se guarda de forma segura.'; });
 $('btn-copy').addEventListener('click', () => { navigator.clipboard.writeText($('bac-acc').textContent).then(() => { $('btn-copy').textContent = '¡Copiado!'; setTimeout(() => $('btn-copy').textContent = 'Copiar', 2000); }); });
 $('btn-mypass').addEventListener('click', () => myPass && showPass(myPass));
+
+// ---- Acompañantes (inscripción en grupo) ----
+function renumberCompanions() {
+  document.querySelectorAll('#companions [data-prefix]').forEach((w, i) => { w.querySelector('[data-title]').textContent = 'Persona ' + (i + 2); });
+  $('btn-add-person').classList.toggle('hidden', prefixes().length >= MAX_GROUP);
+}
+function addCompanion() {
+  if (prefixes().length >= MAX_GROUP) return;
+  const n = ++companionN, px = 'g' + n + '-';
+  const wrap = document.createElement('div');
+  wrap.className = 'rounded-xl border border-slate-700 p-3 space-y-3';
+  wrap.dataset.prefix = px;
+  const head = document.createElement('div');
+  head.className = 'flex items-center justify-between';
+  const title = document.createElement('span'); title.setAttribute('data-title', ''); title.className = 'text-xs font-bold text-indigo-300';
+  const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'text-xs text-rose-300 underline'; rm.textContent = 'Quitar';
+  rm.addEventListener('click', () => { wrap.remove(); renumberCompanions(); updateTotals(); });
+  head.appendChild(title); head.appendChild(rm); wrap.appendChild(head);
+  const inner = document.createElement('div'); inner.className = 'space-y-4'; wrap.appendChild(inner);
+  $('companions').appendChild(wrap);
+  FormFields.renderFormFields(inner, evt.formFields, { prefix: px, occupancy });
+  // Para ahorrar tiempo: el celular de quien inscribe se copia (se puede cambiar)
+  const mp = $('f-phone'), cp = $(px + 'phone');
+  if (mp && cp && mp.value) cp.value = mp.value;
+  renumberCompanions(); updateTotals();
+  const first = inner.querySelector('input,select,textarea'); if (first) first.focus();
+}
+function clearCompanions() { $('companions').innerHTML = ''; companionN = 0; renumberCompanions(); }
+$('btn-add-person').addEventListener('click', addCompanion);
 
 // ---- Google Apps Script (misma comunicación que el panel) ----
 async function postToGoogleScript(payload) {
@@ -265,15 +309,59 @@ function compressImageFile(file, maxWidth = 1600, quality = 0.8) {
   });
 }
 
-// ---- Envío ----
+// ---- Envío (una persona o un grupo) ----
+let formShownAt = Date.now();
+const digitsOf = (v) => String(v || '').replace(/\D/g, '');
+// Cupo por opción sumando a todo el grupo
+function groupFull(people) {
+  const out = [], cnt = {};
+  people.forEach(p => Object.keys(p.extraData || {}).forEach(fid => { const k = fid + '\u0000' + p.extraData[fid]; cnt[k] = (cnt[k] || 0) + 1; }));
+  FormFields.normalizeFormFields(evt.formFields).forEach(f => {
+    if (f.key !== 'extra' || !f.limits) return;
+    Object.keys(f.limits).forEach(opt => {
+      const n = cnt[f.id + '\u0000' + opt] || 0; if (!n) return;
+      const used = (occupancy[f.id] && occupancy[f.id][opt]) || 0;
+      if (used + n > f.limits[opt]) out.push(opt);
+    });
+  });
+  return out;
+}
+function refreshAllOccupancy() {
+  FormFields.refreshOccupancy($('dyn-fields'), evt.formFields, 'f-', occupancy, false, true);
+  document.querySelectorAll('#companions [data-prefix]').forEach(w => FormFields.refreshOccupancy(w, evt.formFields, w.dataset.prefix, occupancy, false, true));
+  updateTotals();
+}
+// Traduce un error de la base de datos a una frase corta
+function regErrorText(error) {
+  const m = String((error && error.message) || '');
+  if (m.includes('uq_registrations_event_name_phone')) return { text: 'ya estaba inscrita', stop: false };
+  if (m.includes('DEMASIADAS_SOLICITUDES')) return { text: 'hay demasiadas inscripciones desde esta conexión; espera unos minutos', stop: true };
+  const mc = /CUPO_LLENO\|([^|]*)\|(.*)$/.exec(m);
+  if (mc) return { text: 'se llenó el cupo de «' + mc[2].trim() + '»', stop: false, cupo: true };
+  return { text: 'no se pudo completar', stop: false };
+}
+
 $('reg-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   formError('');
-  const parsed = FormFields.readFormFields(evt.formFields, 'f-', false);
-  if (parsed.error) return formError(parsed.error);
-  const name = parsed.name, phone = parsed.phone, age = parsed.age, extraData = parsed.extraData;
+  // Anti-bots: el campo trampa invisible solo lo llenan los robots; y nadie llena un formulario en menos de 2 segundos
+  if ($('f-website').value) return showMsg('✅', '¡Listo!', 'Recibimos tu solicitud.');
+  if (Date.now() - formShownAt < 2500) return formError('Revisa tus datos y vuelve a tocar el botón.');
+
+  const pxs = prefixes(), multi = pxs.length > 1;
+  const people = [];
+  for (let i = 0; i < pxs.length; i++) {
+    const r = FormFields.readFormFields(evt.formFields, pxs[i], false);
+    if (r.error) return formError((multi ? 'Persona ' + (i + 1) + ': ' : '') + r.error);
+    people.push({ px: pxs[i], name: r.name, phone: r.phone, age: r.age, extraData: r.extraData, tot: priced() ? totalOf(pxs[i]) : null });
+  }
+  const seen = {};
+  for (let i = 0; i < people.length; i++) {
+    const k = people[i].name.toLowerCase().replace(/\s+/g, '') + '|' + digitsOf(people[i].phone);
+    if (seen[k] !== undefined) return formError('Persona ' + (i + 1) + ' y persona ' + (seen[k] + 1) + ' tienen el mismo nombre y celular.');
+    seen[k] = i;
+  }
   const pay = payNow();
-  const tot = priced() ? totalNow() : null;
   const method = pay ? $('f-method').value : 'Gratuito';
   const file = $('f-proof').files[0];
   if (needsProof()) {
@@ -286,27 +374,28 @@ $('reg-form').addEventListener('submit', async (e) => {
   btn.disabled = true; prog.classList.remove('hidden');
   try {
     if ((await registrationsOpen()) === false) return showClosed();
-    if (phone && await alreadyRegistered(name, phone)) return formError(DUP_MSG);
+    for (let i = 0; i < people.length; i++) {
+      if (people[i].phone && await alreadyRegistered(people[i].name, people[i].phone)) {
+        return formError((multi ? people[i].name + ': ' : '') + DUP_MSG);
+      }
+    }
 
     // Volver a revisar cupos justo antes de inscribir
     const spots = await remainingSpots();
     if (spots !== null && spots <= 0) return showMsg('😔', 'Cupos agotados', 'Este evento alcanzó su capacidad máxima.', true);
+    if (spots !== null && spots < people.length) return formError('Solo quedan ' + spots + ' cupos y quieres inscribir a ' + people.length + ' personas. Quita a alguien del formulario.');
 
     // Cupo por opción: se vuelve a revisar justo antes de inscribir (y antes de subir el comprobante)
     if (FormFields.hasLimits(evt.formFields)) {
       await loadOccupancy();
-      const full = fullChoices(extraData);
-      if (full.length) {
-        FormFields.refreshOccupancy($('dyn-fields'), evt.formFields, 'f-', occupancy, false, true);
-        updateTotals();
-        return formError(cupoMsg(full[0]));
-      }
+      const full = groupFull(people);
+      if (full.length) { refreshAllOccupancy(); return formError(cupoMsg(full[0])); }
     }
 
-    const code = newCode();
-    let paymentStatus = 'Exento';
-    if (pay) paymentStatus = needsProof() ? 'En Revisión' : (method === 'POS' ? 'Pendiente Pago (POS)' : method === 'Efectivo' ? 'Pendiente Pago (Efectivo)' : 'Pendiente Pago');
+    const codes = people.map(() => newCode());
+    const payStatus = pay ? (needsProof() ? 'En Revisión' : (method === 'POS' ? 'Pendiente Pago (POS)' : method === 'Efectivo' ? 'Pendiente Pago (Efectivo)' : 'Pendiente Pago')) : 'Exento';
 
+    // El comprobante se sube UNA vez y sirve para todo el grupo
     let receiptUrl = '';
     if (needsProof()) {
       progText.textContent = 'Optimizando foto del comprobante...';
@@ -318,44 +407,58 @@ $('reg-form').addEventListener('submit', async (e) => {
         eventName: evt.title,
         fileDataBase64: base64Data,
         fileType: file.type.startsWith('image/') ? 'image/jpeg' : file.type,
-        fileName: `EVT-${code} - ${name} - ${method}.${file.type === 'application/pdf' ? 'pdf' : 'jpg'}`
+        fileName: `EVT-${codes[0]} - ${people[0].name}${multi ? ' (+' + (people.length - 1) + ')' : ''} - ${method}.${file.type === 'application/pdf' ? 'pdf' : 'jpg'}`
       });
       if (!up || !up.success) return formError('No pudimos subir tu comprobante. Revisa tu conexión e inténtalo de nuevo.');
       receiptUrl = up.fileUrl;
     }
 
-    progText.textContent = 'Generando tu pase digital...';
-    const reg = { id: 'reg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), eventId: evt.id, code, name, phone, age, isPaid: evt.isPaid, paymentMethod: method, paymentStatus, receiptUrl, attended: false, createdAt: new Date().toISOString() };
-    const row = {
-      id: reg.id, event_id: reg.eventId, code: reg.code, name: reg.name, phone: reg.phone || null, age: Number.isInteger(reg.age) ? reg.age : null,
-      is_paid: reg.isPaid, payment_method: reg.paymentMethod, payment_status: reg.paymentStatus,
-      receipt_url: reg.receiptUrl, attended: reg.attended, created_at: reg.createdAt,
-      extra_data: extraData
-    };
-    if (tot) row.amount = tot.total;   // la base de datos lo vuelve a calcular y es la que manda
-    let { error } = await sb.from('registrations').insert([row]);
-    if (error && String(error.message || '').includes('extra_data')) {
-      delete row.extra_data;
-      ({ error } = await sb.from('registrations').insert([row]));
-    }
-    if (error) {
-      console.error(error);
-      if (String(error.message || '').includes('uq_registrations_event_name_phone')) return formError(DUP_MSG);
-      const mc = /CUPO_LLENO\|([^|]*)\|(.*)$/.exec(String(error.message || ''));
-      if (mc) {
-        await loadOccupancy();
-        FormFields.refreshOccupancy($('dyn-fields'), evt.formFields, 'f-', occupancy, false, true);
-        updateTotals();
-        return formError(cupoMsg(mc[2].trim()));
+    progText.textContent = multi ? 'Inscribiendo al grupo...' : 'Generando tu pase digital...';
+    const done = [], failed = [];
+    let stopped = '';
+    for (let i = 0; i < people.length; i++) {
+      const p = people[i];
+      if (stopped) { failed.push({ p, why: stopped }); continue; }
+      if (multi) progText.textContent = 'Inscribiendo ' + (i + 1) + ' de ' + people.length + '...';
+      const row = {
+        id: 'reg-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), event_id: evt.id, code: codes[i], name: p.name, phone: p.phone || null,
+        age: Number.isInteger(p.age) ? p.age : null, is_paid: evt.isPaid, payment_method: method, payment_status: payStatus,
+        receipt_url: receiptUrl, attended: false, created_at: new Date().toISOString(), extra_data: p.extraData
+      };
+      if (p.tot) row.amount = p.tot.total;   // la base de datos lo vuelve a calcular y es la que manda
+      let { error } = await sb.from('registrations').insert([row]);
+      if (error && String(error.message || '').includes('extra_data')) {
+        delete row.extra_data;
+        ({ error } = await sb.from('registrations').insert([row]));
       }
-      if ((await registrationsOpen()) === false) return showClosed();   // se cerraron mientras llenaba el formulario
-      return formError('No pudimos completar tu inscripción. Inténtalo de nuevo en un momento.');
+      if (error) {
+        console.error(error);
+        const r = regErrorText(error);
+        if (r.cupo) await loadOccupancy();
+        if (r.stop) stopped = r.text;
+        else if (!r.cupo && !r.text.includes('inscrita') && (await registrationsOpen()) === false) stopped = 'las inscripciones se cerraron';
+        failed.push({ p, why: r.text });
+        continue;
+      }
+      done.push({ code: codes[i], name: p.name, phone: p.phone, age: p.age, isPaid: evt.isPaid, paymentMethod: method, paymentStatus: payStatus, amount: p.tot ? p.tot.total : (evt.isPaid ? evt.price : 0) });
     }
 
-    myPass = { code, name, phone, age, isPaid: reg.isPaid, paymentMethod: method, paymentStatus, amount: tot ? tot.total : (evt.isPaid ? evt.price : 0) };
-    myPasses.push(myPass); savePasses();
+    if (!done.length) {
+      if (failed[0] && failed[0].why.includes('inscrita')) return formError(DUP_MSG);
+      if (failed.some(f => f.why.includes('se cerraron'))) return showClosed();
+      if (failed[0] && failed[0].why.includes('llenó el cupo')) { refreshAllOccupancy(); return formError('Se llenó una de las opciones: ' + failed[0].why.replace('se llenó el cupo de ', 'cupo de ') + '. Elige otra para continuar.'); }
+      return formError(multi ? 'No pudimos completar la inscripción: ' + failed[0].why + '.' : 'No pudimos completar tu inscripción. Inténtalo de nuevo en un momento.');
+    }
+
+    done.forEach(d => myPasses.push(d)); savePasses();
     try { confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } }); } catch (e) {}
-    showPass(myPass);
+    showPass(done[0]);
+    if (failed.length) {
+      const n = $('pass-notice');
+      n.textContent = 'Se inscribieron ' + done.length + ' de ' + people.length + '. Faltaron: ' + failed.map(f => f.p.name + ' (' + f.why + ')').join('; ') + '. Toca «Inscribir a otra persona» para intentarlo de nuevo con ellos.';
+      n.classList.remove('hidden');
+    }
+    clearCompanions();
   } finally {
     btn.disabled = false; prog.classList.add('hidden');
   }
@@ -410,6 +513,7 @@ $('lookup-form').addEventListener('submit', async (ev) => {
 // ---- Pase ----
 function showPass(p) {
   myPass = p;
+  $('pass-notice').classList.add('hidden');
   $('p-event').textContent = evt.title;
   $('p-code').textContent = 'EVT-' + p.code;
   $('p-name').textContent = p.name;
@@ -457,9 +561,11 @@ function renderPassList() {
 $('btn-print').addEventListener('click', () => window.print());
 $('btn-another').addEventListener('click', () => {
   $('reg-form').reset();
-  if (window.FormFields) FormFields.renderFormFields($('dyn-fields'), evt.formFields, { prefix: 'f-' });
+  clearCompanions();
+  if (window.FormFields) FormFields.renderFormFields($('dyn-fields'), evt.formFields, { prefix: 'f-', occupancy });
   $('proof-name').textContent = 'Máximo 10 MB. Se guarda de forma segura.';
   formError('');
+  formShownAt = Date.now();
   show('st-form');
 });
 $('btn-wa').addEventListener('click', () => {

@@ -2,7 +2,7 @@
 
 Sistema de gestión de eventos del Ministerio Internacional Ágape: inscripción pública con pase QR, panel de administración, control de acceso por cámara y comprobantes de pago guardados en Google Drive.
 
-Es una página estática (sin servidor propio): HTML + JavaScript en GitHub Pages, base de datos en **Supabase** y subida de comprobantes mediante **Google Apps Script**.
+Es una página estática (sin servidor propio): HTML + JavaScript alojado en **Cloudflare Workers** (antes GitHub Pages), base de datos en **Supabase** y subida de comprobantes mediante **Google Apps Script**.
 
 ---
 
@@ -19,6 +19,12 @@ Es una página estática (sin servidor propio): HTML + JavaScript en GitHub Page
 
 - **QR dinámicos:** el botón *QR dinámicos* del panel (solo administradores) crea códigos QR **permanentes** cuyo destino se puede cambiar cuando quieras. El QR impreso lleva siempre a `q.html?c=CODIGO`, y esa página decide a dónde ir: al **próximo evento con inscripciones abiertas** (automático, no hay que tocar nada entre eventos), a una **lista de eventos abiertos** para que la persona elija, a **un evento o enlace fijo**, o a un **mensaje de respaldo** si no hay evento abierto o el QR está apagado. Permite **programar cambios** de destino a una fecha y hora, guarda un **historial** de quién cambió qué, cuenta los escaneos y se descarga con título o solo el QR. Ver "QR dinámicos" más abajo.
 
+- **Inscripción en grupo:** en la página pública, el botón *Inscribir a otra persona en este mismo formulario* agrega hasta 10 personas (cada una con el formulario del evento); un solo pago y un solo comprobante para todo el grupo, y cada persona recibe su pase.
+- **Anti-bots:** campo trampa invisible, tiempo mínimo para enviar y límite en la base de datos (60 inscripciones por conexión cada 10 minutos; el administrador no tiene límite).
+- **Eventos de varios días:** en el formulario del evento, *Último día*. El pase sirve todos los días y la asistencia se marca **por día**; el escáner muestra "Día 2 de 3". Los QR dinámicos mantienen el evento vigente hasta su último día.
+- **Escáner sin internet:** el panel se instala como app (PWA) y las llegadas escaneadas sin conexión se guardan en el dispositivo y se envían solas al volver el internet. Hay que abrir el panel con internet **una vez** (con sesión iniciada) en ese dispositivo.
+- **Duplicar evento, gafetes imprimibles, visitas nuevas (seguimiento por WhatsApp), comparativo entre eventos** y **escaneos por día** de cada QR dinámico (botones del panel; solo administradores).
+
 ## Archivos
 
 | Archivo | Para qué sirve |
@@ -26,6 +32,10 @@ Es una página estática (sin servidor propio): HTML + JavaScript en GitHub Page
 | `index.html` | Panel de administración |
 | `inscripcion.html` + `inscripcion.js` | Página pública de inscripción |
 | `q.html` + `q.js` | Redirección de los QR dinámicos (lo que abre quien escanea) |
+| `panel-extras.js` | Funciones extra del panel: sin internet, varios días, duplicar, gafetes, visitas, comparativo |
+| `sw.js`, `manifest.webmanifest`, `icono-192.png`, `icono-512.png` | Hacen que el panel se pueda instalar y abrir sin internet |
+| `migracion_mejoras_v3.sql` | Ejecutar DESPUÉS de la de QR dinámicos: varios días, anti-bots, seguimiento de visitas y estadísticas de QR (repetible) |
+| `exportar_esquema.sql` | Saca de Supabase el esquema real (tablas, funciones, políticas) para guardarlo en el repositorio |
 | `migracion_qr_dinamicos.sql` | Agrega (o actualiza) las tablas y funciones de los QR dinámicos: destinos, mensaje de respaldo, cambios programados e historial (se puede repetir sin problema) |
 | `config.js` | URLs y claves públicas (Supabase y Apps Script) y `QR_BASE_URL` (dominio para los QR) |
 | `estilos.css` | Tailwind ya compilado (ver nota abajo) |
@@ -66,10 +76,10 @@ window.APP_CONFIG = {
 };
 ```
 
-### 4. Publicar en GitHub Pages
-1. Sube **todos** los archivos de este repositorio (incluidos `inscripcion.js`, `estilos.css` y `Logo.png`).
-2. **Settings > Pages:** rama `main`, carpeta `/ (root)`.
-3. El panel queda en `https://TU-USUARIO.github.io/TU-REPO/` y los enlaces de inscripción salen del botón *Copiar Link Público* de cada evento.
+### 4. Publicar (Cloudflare Workers)
+1. Sube **todos** los archivos de este repositorio (incluidos `inscripcion.js`, `panel-extras.js`, `sw.js`, `manifest.webmanifest`, los iconos, `estilos.css` y `Logo.png`).
+2. Cloudflare publica la carpeta completa al desplegar.
+3. El panel queda en tu dirección de workers.dev y los enlaces de inscripción salen del botón *Copiar Link Público* de cada evento.
 
 ### 5. Mantener Supabase activo (opcional, recomendado)
 El workflow necesita dos secretos en **Settings > Secrets and variables > Actions**: `SUPABASE_URL` y `SUPABASE_ANON_KEY`. Si Supabase no responde, GitHub te avisa por correo.
@@ -95,6 +105,17 @@ El workflow necesita dos secretos en **Settings > Secrets and variables > Action
 - Los escaneos se cuentan cada vez que alguien abre el enlace (algunas vistas previas automáticas de WhatsApp o redes pueden sumar de más).
 - Si ya habías corrido una versión anterior de `migracion_qr_dinamicos.sql`, vuelve a ejecutar la nueva: la actualiza sin borrar tus QR.
 - Seguridad: solo el administrador puede ver y editar las tablas `qr_links`, `qr_schedules` y `qr_history`; el público solo puede pedirle a `qr_resolve` qué hacer con un código, y los destinos deben empezar con `http://` o `https://`.
+
+### 7. Mejoras v3 (ejecutar en este orden)
+1. **Supabase > SQL Editor:** ejecuta `migracion_mejoras_v3.sql` (después de la de QR dinámicos; se puede repetir).
+2. Sube todos los archivos nuevos al sitio.
+3. Para **instalar el panel**: ábrelo en Chrome (Android) o Safari (iPhone: Compartir > Añadir a pantalla de inicio) y elige *Instalar*.
+4. **Documentar la base de datos real:** pega `exportar_esquema.sql` en el SQL Editor, copia la celda de resultado y guárdala en el repositorio como `supabase_schema_real.sql`. Hoy `supabase_schema.sql` no incluye varias piezas que ya existen en Supabase (campos del formulario, montos, `lista_publica`, `buscar_mi_pase`, cupos por opción...).
+
+**Notas**
+- Anti-bots: Turnstile/reCAPTCHA no se incluyó porque requiere claves propias y verificación en un servidor; el límite por conexión y el campo trampa funcionan sin nada extra.
+- Seguimiento de visitas: una persona es "visita nueva" si llegó a este evento y nunca había llegado a otro (se compara por celular).
+- Si Supabase está caído o no hay internet, los cambios de asistencia/pago se guardan en el dispositivo y se envían solos; cerrar sesión borra esa cola y los datos guardados.
 
 ## Notas para quien mantenga el código
 

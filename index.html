@@ -6,6 +6,8 @@
 <!-- Seguridad (CSP): limita desde dónde se cargan scripts y a qué servidores puede conectarse el panel. Si agregas otro servicio o librería externa, hay que añadirlo aquí. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
 <link rel="icon" type="image/png" href="Logo.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0f172a">
   <title>Eventos Ágape - Gestión de Eventos & Control de Accesos</title>
   
   <!-- Enlaces antiguos ?evento=... se envían a la página de inscripción -->
@@ -14,6 +16,7 @@
   <!-- Archivo de Configuración Centralizada (Webhook y Supabase) -->
   <script src="config.js"></script>
   <script src="form-fields.js?v=5"></script>
+  <script defer src="panel-extras.js?v=1"></script>
 
   <!-- Tailwind CSS -->
   <link rel="stylesheet" href="estilos.css">
@@ -45,7 +48,8 @@
     body.role-staff [onclick^="openImportModal"],
     body.role-staff [onclick^="openAuditModal"],
     body.role-staff [onclick^="openBackupModal"],
-    body.role-staff [onclick^="openQrManager"] { display: none !important; }
+    body.role-staff [onclick^="openQrManager"],
+    body.role-staff [data-admin-only] { display: none !important; }
     @media print {
       body * { visibility: hidden; }
       #print-area, #print-area * { visibility: visible; }
@@ -224,6 +228,10 @@
                   <i data-lucide="pencil" class="w-3.5 h-3.5 text-indigo-400"></i>
                   Editar
                 </button>
+                <button onclick="PX.duplicateEvent()" data-admin-only class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition" title="Crear un evento nuevo con los mismos datos y formulario">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                  Duplicar
+                </button>
                 <button onclick="deleteCurrentEvent()" class="p-2 text-rose-400 hover:bg-rose-500/10 rounded-lg border border-rose-500/20 transition" title="Eliminar este evento">
                   <i data-lucide="trash-2" class="w-4 h-4"></i>
                 </button>
@@ -297,6 +305,18 @@
                 <button onclick="exportCSV()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i>
                   CSV
+                </button>
+                <button onclick="PX.openBadges()" data-admin-only class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition" title="Hoja de gafetes para imprimir, con nombre y QR">
+                  <i data-lucide="id-card" class="w-3.5 h-3.5"></i>
+                  Gafetes
+                </button>
+                <button onclick="PX.openFollowUp()" data-admin-only class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition" title="Personas que vinieron por primera vez, para darles seguimiento">
+                  <i data-lucide="heart-handshake" class="w-3.5 h-3.5"></i>
+                  Visitas nuevas
+                </button>
+                <button onclick="PX.openCompare()" data-admin-only class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition" title="Comparar todos los eventos">
+                  <i data-lucide="git-compare" class="w-3.5 h-3.5"></i>
+                  Comparar eventos
                 </button>
                 <button onclick="openSummaryModal()" id="btn-summary" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg border border-slate-700 flex items-center gap-1.5 transition" title="Cuántas personas por cada respuesta del formulario">
                   <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
@@ -419,6 +439,12 @@
                 <select id="new-ampm" required class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500"><option value="">a. m./p. m.</option><option value="AM">a. m.</option><option value="PM">p. m.</option></select>
               </div>
               <p class="text-[10px] text-slate-400 mt-1">Elige la hora y si es de la mañana (a. m.) o de la tarde/noche (p. m.).</p>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-medium text-slate-300 mb-1" for="new-end-date">Último día del evento (solo si dura varios días)</label>
+              <input type="date" id="new-end-date" style="max-width:20rem" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+              <p class="text-[10px] text-slate-400 mt-1">Déjalo vacío si es de un solo día. En eventos de varios días, la asistencia se marca por día (el pase sirve todos los días).</p>
             </div>
 
             <div>
@@ -1017,6 +1043,8 @@
       state.recentCheckins = [];
       localStorage.removeItem('eventsync_events');
       localStorage.removeItem('eventsync_regs');
+      localStorage.removeItem('eventsync_role');
+      localStorage.removeItem('eventsync_queue');
       if (supabaseClient && realtimeChannel) {
         supabaseClient.removeChannel(realtimeChannel);
         realtimeChannel = null;
@@ -1043,8 +1071,14 @@
           return false;
         }
         userRole = role;
+        try { localStorage.setItem('eventsync_role', role); } catch (e) {}
         document.body.classList.toggle('role-staff', role === 'staff');
       } catch (e) {
+        // Sin internet no se cierra la sesión: se entra con el último rol conocido y los datos guardados
+        if (PX.isNetworkError(e) || !navigator.onLine) {
+          const cached = PX.cachedRole();
+          if (cached) { userRole = cached; document.body.classList.toggle('role-staff', cached === 'staff'); return PX.enterOffline(); }
+        }
         await supabaseClient.auth.signOut();
         showAuthGate('No se pudo verificar tu cuenta: ' + e.message);
         return false;
@@ -1055,7 +1089,8 @@
       document.getElementById('badge-connection').classList.remove('hidden');
       document.getElementById('btn-logout').classList.remove('hidden');
 
-      // Cargar datos frescos de la nube automáticamente
+      // Cargar datos frescos de la nube automáticamente (antes se envían los cambios hechos sin internet)
+      await PX.flushQueue(true);
       await fetchAllDataFromSupabase();
 
       // Activar canal en tiempo real
@@ -1204,11 +1239,16 @@
         const { data } = await supabaseClient.auth.getSession();
         if (data && data.session) {
           await startAdminSession();
+        } else if (!navigator.onLine && PX.cachedRole()) {
+          userRole = PX.cachedRole(); document.body.classList.toggle('role-staff', userRole === 'staff'); PX.enterOffline();
         } else {
           showAuthGate();
         }
       } catch (e) {
         console.warn('Aviso Supabase:', e.message);
+        if (PX.cachedRole() && (PX.isNetworkError(e) || !navigator.onLine)) {
+          userRole = PX.cachedRole(); document.body.classList.toggle('role-staff', userRole === 'staff'); return PX.enterOffline();
+        }
         showAuthGate('No se pudo conectar con Supabase: ' + e.message, true);
       }
     }
@@ -1229,6 +1269,7 @@
         registrationOpen: e.registration_open !== false,
         autoClose: !!e.auto_close,
         registrationDeadline: e.registration_deadline || '',
+        endDate: e.end_date || '',
         formFields: FormFields.normalizeFormFields(e.form_fields)
       };
     }
@@ -1249,6 +1290,7 @@
           showToast('No se pudieron cargar las inscripciones: ' + errReg.message, 'error');
         } else if (dbRegs) {
           state.registrations = dbRegs.map(mapSupabaseToLocal);
+          if (window.PX) PX.reapplyQueue();   // cambios hechos sin internet que aún no se envían
         }
 
         saveLocalData();
@@ -1339,6 +1381,7 @@
         amount: (r.amount != null && isFinite(r.amount)) ? Number(r.amount) : null,
         receiptUrl: r.receipt_url,
         attended: r.attended,
+        attendedDays: Array.isArray(r.attended_days) ? r.attended_days : [],
         createdAt: r.created_at,
         extraData: (r.extra_data && typeof r.extra_data === 'object' && !Array.isArray(r.extra_data)) ? r.extra_data : {}
       };
@@ -1695,15 +1738,18 @@
     function toggleAttendance(regId) {
       const reg = state.registrations.find(r => r.id === regId);
       if (!reg) return;
-      if (!reg.attended && !isPaymentSettled(reg)) {
+      const evtT = state.events.find(e => e.id === reg.eventId);
+      const multiT = PX.isMulti(evtT);
+      const nowIn = multiT ? PX.attendedToday(reg) : !!reg.attended;
+      if (!nowIn && !isPaymentSettled(reg)) {
         return showToast(reg.name + ' aún no ha pagado. Cambia su estado de pago a Pagado (o Exento) para marcar que llegó.', 'warning');
       }
-      if (reg.attended && !confirm('¿Quitar la llegada de ' + reg.name + '?\n\nVolverá a aparecer como PENDIENTE.')) return;
-      const prev = { attended: reg.attended, paymentStatus: reg.paymentStatus };
-      reg.attended = !reg.attended;
+      if (nowIn && !confirm('¿Quitar la llegada de ' + reg.name + (multiT ? ' de HOY' : '') + '?\n\nVolverá a aparecer como PENDIENTE.')) return;
+      const prev = { attended: reg.attended, paymentStatus: reg.paymentStatus, attendedDays: (reg.attendedDays || []).slice() };
+      if (multiT) PX.setToday(reg, !nowIn); else reg.attended = !reg.attended;
       saveLocalData();
       renderCurrentEventDetails();
-      showToast(`${reg.name}: Asistencia cambiada a ${reg.attended ? 'LLEGÓ' : 'PENDIENTE'}.`, 'info');
+      showToast(`${reg.name}: Asistencia ${multiT ? 'de hoy ' : ''}cambiada a ${!nowIn ? 'LLEGÓ' : 'PENDIENTE'}.`, 'info');
       syncUpdateToSupabase(reg, prev);
     }
 
@@ -1734,10 +1780,13 @@
     // Guarda asistencia/pago en la nube. Si la nube lo rechaza, se devuelve el valor anterior en pantalla.
     async function syncUpdateToSupabase(reg, prev) {
       if (!supabaseClient) return true;
-      const { data, error } = await supabaseClient.from('registrations').update({
-        attended: reg.attended,
-        payment_status: reg.paymentStatus
-      }).eq('id', reg.id).select('id');
+      const payload = PX.attendancePayload(reg);
+      if (!navigator.onLine) { PX.enqueue(reg.id, payload); return true; }   // sin internet: se guarda aquí y se envía al volver
+      let res;
+      try { res = await supabaseClient.from('registrations').update(payload).eq('id', reg.id).select('id'); }
+      catch (ex) { res = { error: ex }; }
+      const { data, error } = res;
+      if (error && PX.isNetworkError(error)) { PX.enqueue(reg.id, payload); return true; }
       if (error || !data || data.length === 0) {
         console.error('No se pudo guardar el cambio', error);
         showToast('No se pudo guardar el cambio' + (error ? ': ' + error.message : ' (sin permiso). Cierra sesión y vuelve a entrar.'), 'error');
@@ -2088,6 +2137,7 @@
                 '<button type="button" ' + call('startEditQr', c) + ' class="' + btn + '">Editar</button>' +
                 '<button type="button" ' + call('toggleQrSched', c) + ' class="' + btn + '">Programar cambio</button>' +
                 '<button type="button" ' + call('toggleQrHistory', c) + ' class="' + btn + '">Historial</button>' +
+                '<button type="button" ' + call('PX.qrStats', c) + ' class="' + btn + '">Escaneos por día</button>' +
                 '<button type="button" ' + call('testQrLink', c) + ' title="Abre el QR como lo vería quien lo escanea (cuenta como un escaneo)" class="' + btn + '">Probar</button>' +
                 '<button type="button" ' + call('downloadQrLink', c).replace(')"', ',\'poster\')"') + ' class="' + btn + '">Descargar con título</button>' +
                 '<button type="button" ' + call('downloadQrLink', c).replace(')"', ',\'plain\')"') + ' class="' + btn + '">Solo el QR</button>' +
@@ -2104,6 +2154,7 @@
                 '<p class="text-[10px] text-slate-500">La hora es la de tu dispositivo. El cambio se aplica solo, apenas alguien escanee el QR (o abras este panel) después de esa hora.</p>' +
               '</div>' +
               '<div id="qrs-hist-' + c + '" class="hidden space-y-1 pt-2 border-t border-slate-800"></div>' +
+              '<div id="qrs-stats-' + c + '" class="hidden pt-2 border-t border-slate-800"></div>' +
             '</div>' +
           '</div>';
       }).join('');
@@ -2987,6 +3038,7 @@ function closePassModal() {
       document.getElementById('new-desc').value = evt.description || '';
       document.getElementById('new-auto-close').checked = !!evt.autoClose;
       document.getElementById('new-reg-deadline').value = evt.registrationDeadline || '';
+      document.getElementById('new-end-date').value = evt.endDate || '';
       draftFormFields = FormFields.normalizeFormFields(evt.formFields);
       renderFieldsEditor();
 
@@ -3033,11 +3085,13 @@ function closePassModal() {
 
       const autoClose = document.getElementById('new-auto-close').checked;
       const regDeadline = document.getElementById('new-reg-deadline').value || '';
+      const endDate = document.getElementById('new-end-date').value || '';
       const fieldsPack = collectFormFieldsForSave();
       if (fieldsPack.error) return showToast(fieldsPack.error, 'warning');
       if (!title) return showToast('Escribe el nombre del evento.', 'warning');
       if (!date) return showToast('Completa la fecha, la hora y a. m./p. m.', 'warning');
       if (regDeadline && regDeadline > date.slice(0, 10)) return showToast('La fecha límite de inscripción no puede ser después del día del evento.', 'warning');
+      if (endDate && endDate < date.slice(0, 10)) return showToast('El último día no puede ser antes del primer día del evento.', 'warning');
       const minCap = Math.max(1, Math.min(regsCount, evt.capacity));
       if (!Number.isInteger(capacity) || capacity < minCap) return showToast(`La capacidad no puede ser menor a ${minCap} (inscritos actuales).`, 'warning');
       if (evt.isPaid && !(price >= 0)) return showToast('Escribe un precio válido.', 'warning');
@@ -3051,6 +3105,7 @@ function closePassModal() {
       const changes = { title, date, capacity, price, bank_info: bankInfo, description: desc, form_fields: fieldsPack.fields };
       if (autoClose !== !!evt.autoClose) changes.auto_close = autoClose;
       if (regDeadline !== (evt.registrationDeadline || '')) changes.registration_deadline = regDeadline || null;
+      if (endDate !== (evt.endDate || '')) changes.end_date = endDate || null;
       let newImageUrl = evt.imageUrl || '';
       let imageWarning = '';
       if (pendingImageFile) {
@@ -3077,7 +3132,7 @@ function closePassModal() {
       }
 
       const oldImage = evt.imageUrl;
-      Object.assign(evt, { title, date, capacity, price, bankInfo, description: desc, imageUrl: newImageUrl, autoClose, registrationDeadline: regDeadline, formFields: fieldsPack.fields });
+      Object.assign(evt, { title, date, capacity, price, bankInfo, description: desc, imageUrl: newImageUrl, autoClose, registrationDeadline: regDeadline, endDate, formFields: fieldsPack.fields });
       if ('image_url' in changes && oldImage && oldImage !== newImageUrl) removeStoredImage(oldImage);
       saveLocalData();
 
@@ -4033,6 +4088,11 @@ function closePassModal() {
       const desc = document.getElementById('new-desc').value.trim();
       const autoClose = document.getElementById('new-auto-close').checked;
       const regDeadline = document.getElementById('new-reg-deadline').value || '';
+      const endDate = document.getElementById('new-end-date').value || '';
+      if (endDate && endDate < date.slice(0, 10)) {
+        btn.disabled = false; btn.innerHTML = `<i data-lucide="check" class="w-4 h-4"></i> Crear Evento`; lucide.createIcons();
+        return showToast('El último día no puede ser antes del primer día del evento.', 'warning');
+      }
 
       let driveFolderUrl = '';
       let driveFolderId = '';
@@ -4063,6 +4123,7 @@ function closePassModal() {
         registrationOpen: true,
         autoClose,
         registrationDeadline: regDeadline,
+        endDate,
         formFields: fieldsPack.fields
       };
 
@@ -4089,6 +4150,7 @@ function closePassModal() {
           ...(newEvent.imageUrl ? { image_url: newEvent.imageUrl } : {}),
           ...(newEvent.autoClose ? { auto_close: true } : {}),
           ...(newEvent.registrationDeadline ? { registration_deadline: newEvent.registrationDeadline } : {}),
+          ...(newEvent.endDate ? { end_date: newEvent.endDate } : {}),
           form_fields: newEvent.formFields
         }]);
         if (insErr) {
@@ -4344,10 +4406,12 @@ function closePassModal() {
         return;
       }
 
-      const isAlreadyCheckedIn = reg.attended;
-      const prevCheckin = { attended: reg.attended, paymentStatus: reg.paymentStatus };
+      const multiC = PX.isMulti(evt);
+      const isAlreadyCheckedIn = multiC ? PX.attendedToday(reg) : reg.attended;
+      const prevCheckin = { attended: reg.attended, paymentStatus: reg.paymentStatus, attendedDays: (reg.attendedDays || []).slice() };
 
       reg.attended = true;
+      if (multiC) PX.setToday(reg, true);
       saveLocalData();
       renderCurrentEventDetails();
       syncUpdateToSupabase(reg, prevCheckin);
@@ -4379,7 +4443,7 @@ function closePassModal() {
           <p class="text-sm font-semibold text-white">${esc(reg.name)}</p>
           <p class="text-xs text-emerald-300/90 font-mono">${esc(contactLine(reg))} | Código: EVT-${esc(reg.code)}</p>
           <div class="text-[11px] pt-1 flex items-center gap-2">
-            <span class="text-slate-400">Evento: ${esc(evt ? evt.title : 'General')}</span>
+            <span class="text-slate-400">Evento: ${esc(evt ? evt.title : 'General')}${multiC ? ' · ' + PX.dayLabel(evt) : ''}</span>
           </div>
           ${paymentWarning}
           <button type="button" data-undo-checkin="${esc(reg.id)}" class="mt-1 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-slate-900/70 hover:bg-slate-800 text-slate-300 border border-slate-700">Deshacer llegada (fue un error)</button>
@@ -4392,8 +4456,9 @@ function closePassModal() {
     async function undoCheckin(regId) {
       const reg = state.registrations.find(r => r.id === regId);
       if (!reg || !reg.attended) return;
-      const prev = { attended: true, paymentStatus: reg.paymentStatus };
-      reg.attended = false;
+      const evtU = state.events.find(e => e.id === reg.eventId);
+      const prev = { attended: true, paymentStatus: reg.paymentStatus, attendedDays: (reg.attendedDays || []).slice() };
+      if (PX.isMulti(evtU)) PX.setToday(reg, false); else reg.attended = false;
       saveLocalData();
       renderCurrentEventDetails();
       const ok = await syncUpdateToSupabase(reg, prev);
