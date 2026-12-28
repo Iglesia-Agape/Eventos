@@ -1,68 +1,56 @@
-// Service worker del panel: permite abrirlo e instalarlo sin internet.
-// - Archivos propios: primero la red; si no hay internet, la última copia guardada.
-// - Librerías externas (versiones fijas): se guardan la primera vez y se reutilizan.
-// - NUNCA toca Supabase ni Google Apps Script: los datos siempre vienen de la red.
-const V = 'agape-panel-v1';
-const SHELL = ['./', 'index.html', 'estilos.css', 'config.js', 'form-fields.js?v=5', 'panel-extras.js?v=1', 'Logo.png', 'manifest.webmanifest', 'icono-192.png'];
-const CDN = [
-  'https://unpkg.com/lucide@0.469.0',
-  'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',
-  'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4',
-  'https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js'
-];
-const CDN_HOSTS = ['unpkg.com', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com'];
+// Primero intenta la red (para ver siempre lo último) y, sin internet, usa la copia guardada.
+var CACHE = 'aw-4';
+var ARCHIVOS = ['./', 'index.html', 'canciones.html', 'config.js', 'datos.js', 'agenda.js', 'secuencias.js', 'timers.js', 'contenido.js', 'canciones.js', 'app.js', 'avisos.js',
+  'logo.webp', 'anton-latin-400-normal.woff2', 'inter-latin-500-normal.woff2', 'inter-latin-700-normal.woff2', 'manifest.webmanifest', 'icon-192.png'];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil((async () => {
-    const c = await caches.open(V);
-    await Promise.allSettled(SHELL.map((u) => c.add(u)));
-    await Promise.allSettled(CDN.map((u) => c.add(new Request(u, { mode: 'no-cors' }))));
-    self.skipWaiting();
-  })());
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return Promise.all(ARCHIVOS.map(function (a) { return c.add(a).catch(function () {}); }));
+  }).then(function () { return self.skipWaiting(); }));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (k) {
+    return Promise.all(k.filter(function (n) { return n !== CACHE; }).map(function (n) { return caches.delete(n); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+self.addEventListener('fetch', function (e) {
+  var p = e.request, u = new URL(p.url);
+  var propio = u.origin === location.origin;
+  // Canciones y listados públicos también se guardan. Nunca las peticiones con sesión del panel.
+  var datos = /\/rest\/v1\/(canciones|agenda|contenido|links)$/.test(u.pathname) && !p.headers.has('authorization');
+  if (p.method !== 'GET' || !(propio || datos)) return;
+  var red = fetch(p).then(function (r) {
+    if (!r.ok) return r;
+    var copia = r.clone();
+    return caches.open(CACHE).then(function (c) { return c.put(p, copia); }).catch(function () {}).then(function () { return r; });
+  });
+  e.waitUntil(red.catch(function () {}));
+  function guardado() { return caches.match(p, { ignoreSearch: propio, ignoreVary: true }); }
+  e.respondWith(new Promise(function (ok) {
+    // Con señal débil no se queda esperando: a los 4 segundos usa la copia, si la hay
+    var espera = setTimeout(function () { guardado().then(function (r) { if (r) ok(r); }); }, 4000);
+    red.then(function (r) { clearTimeout(espera); ok(r); }).catch(function () {
+      clearTimeout(espera);
+      guardado().then(function (r) {
+        return r || (p.mode === 'navigate' ? caches.match('index.html') : null);
+      }).then(function (r) { ok(r || Response.error()); });
+    });
+  }));
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter((k) => k !== V).map((k) => caches.delete(k)));
-    await self.clients.claim();
-  })());
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data.json(); } catch (x) {}
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Ágape Worship', {
+    body: d.texto || 'Hay cambios en la app.', icon: 'icon-192.png', data: { url: d.url || './' }
+  }));
 });
-
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-
-  if (CDN_HOSTS.includes(url.hostname)) {
-    e.respondWith((async () => {
-      const c = await caches.open(V);
-      const hit = await c.match(req);
-      if (hit) return hit;
-      const res = await fetch(req);
-      try { c.put(req, res.clone()); } catch (err) {}
-      return res;
-    })());
-    return;
-  }
-
-  if (url.origin !== self.location.origin) return;   // Supabase, Google, etc.: sin intervenir
-
-  e.respondWith((async () => {
-    const c = await caches.open(V);
-    try {
-      const res = await fetch(req);
-      if (res && res.ok) c.put(req, res.clone());
-      return res;
-    } catch (err) {
-      const hit = await c.match(req);
-      if (hit) return hit;
-      if (req.mode === 'navigate') {
-        const home = await c.match('index.html') || await c.match('./');
-        if (home) return home;
-      }
-      throw err;
-    }
-  })());
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = new URL(e.notification.data.url, self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (v) {
+    var abierta = v.find(function (c) { return c.url.indexOf(self.registration.scope) === 0 && c.url.indexOf('admin.html') < 0; });
+    if (abierta) return abierta.focus().then(function (c) { return c.navigate(url); }).catch(function () {});
+    return self.clients.openWindow(url);
+  }));
 });
